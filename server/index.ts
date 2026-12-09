@@ -1,0 +1,349 @@
+import cors from 'cors';
+import express from 'express';
+import { validateMajorGroupRows, validateRankBandRows } from '../shared/dataValidator';
+import { lintPortfolio } from '../shared/portfolioLinter';
+import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
+import { PROVINCE_RULES } from '../shared/provinceRules';
+import { evaluateMajorGroup, generateRecommendedSlots } from '../shared/purityAndFilter';
+import { scoreToRank } from '../shared/rankConverter';
+import type {
+  CandidateProfile,
+  LlmSettings,
+  PortfolioPlan,
+  PortfolioSlot,
+  ProvinceCode,
+} from '../shared/types';
+import { runBrochureDueDiligence } from './brochureDueDiligence';
+import {
+  MAJOR_GROUP_CSV_TEMPLATE,
+  parseDelimitedTable,
+  RANK_BAND_CSV_TEMPLATE,
+} from './csvImporter';
+import { LocalWorkspaceStore } from './store';
+
+const app = express();
+const store = new LocalWorkspaceStore();
+const PORT = Number(process.env.PORT || 3080);
+
+app.use(cors());
+app.use(express.json({ limit: '5mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'gaokao-2027-compass', time: new Date().toISOString() });
+});
+
+app.get('/api/bootstrap', (_req, res) => {
+  const state = store.getState();
+  res.json({
+    dataNotice: state.dataNotice,
+    provinceRules: PROVINCE_RULES,
+    rankBands: state.rankBands,
+    majorGroups: state.majorGroups,
+    candidates: state.candidates,
+    plans: state.plans,
+    brochureReports: state.brochureReports,
+    llmSettings: {
+      ...state.llmSettings,
+      apiKey: state.llmSettings.apiKey ? '••••••••' : '',
+      hasApiKey: Boolean(state.llmSettings.apiKey),
+    },
+  });
+});
+
+app.put('/api/candidates/:id', (req, res) => {
+  const { id } = req.params;
+  const patch = req.body as Partial<CandidateProfile>;
+  const next = store.updateState((draft) => {
+    const idx = draft.candidates.findIndex((c) => c.id === id);
+    if (idx === -1) return;
+    const current = draft.candidates[idx];
+    const merged: CandidateProfile = {
+      ...current,
+      ...patch,
+      scenarios: patch.scenarios ? { ...current.scenarios, ...patch.scenarios } : current.scenarios,
+      weights: patch.weights ? { ...current.weights, ...patch.weights } : current.weights,
+    };
+    // 分数变化时自动根据一分一段表刷新对应位次（若未手动指定位次覆盖）
+    (['optimistic', 'normal', 'conservative'] as const).forEach((key) => {
+      if (patch.scenarios?.[key]?.score !== undefined && patch.scenarios?.[key]?.rank === undefined) {
+        merged.scenarios[key].rank = scoreToRank(
+          merged.scenarios[key].score,
+          merged.province,
+          draft.rankBands,
+        );
+      }
+    });
+    draft.candidates[idx] = merged;
+  });
+  const updated = next.candidates.find((c) => c.id === id);
+  if (!updated) {
+    res.status(404).json({ error: '未找到考生档案' });
+    return;
+  }
+  res.json(updated);
+});
+
+app.post('/api/candidates', (req, res) => {
+  const body = req.body as { name: string; province: ProvinceCode; normalScore?: number };
+  const province: ProvinceCode = body.province === 'HN' ? 'HN' : 'SN';
+  const normalScore = Number(body.normalScore || 600);
+  const state = store.getState();
+
+  const newCand: CandidateProfile = {
+    id: `cand-${province.toLowerCase()}-${Date.now()}`,
+    name: (body.name || `${province === 'SN' ? '陕西' : '湖南'}新考生`).trim(),
+    province,
+    subjects: ['物理', '化学', '生物'],
+    scenarios: {
+      optimistic: {
+        label: '超常发挥',
+        score: Math.min(720, normalScore + 22),
+        rank: scoreToRank(Math.min(720, normalScore + 22), province, state.rankBands),
+      },
+      normal: {
+        label: '正常发挥',
+        score: normalScore,
+        rank: scoreToRank(normalScore, province, state.rankBands),
+      },
+      conservative: {
+        label: '发挥失常',
+        score: Math.max(400, normalScore - 22),
+        rank: scoreToRank(Math.max(400, normalScore - 22), province, state.rankBands),
+      },
+    },
+    activeScenario: 'normal',
+    medicalFlags: [],
+    singleSubjectScores: { 英语: 120, 数学: 120, 语文: 110, 物理: 80 },
+    maxTuition: 15000,
+    weights: { prestige: 25, majorEmployment: 30, postgrad: 15, city: 10, purity: 20 },
+    blacklistMajors: ['土木', '环境', '农学', '地质', '矿业'],
+    preferredMajors: ['计算机', '电子信息', '电气', '自动化', '通信'],
+    blacklistCities: [],
+    preferredCities: province === 'SN' ? ['西安', '南京', '杭州'] : ['长沙', '武汉', '南京'],
+    batchFilter: ['本科普通批', '本科提前批', '中外合作'],
+  };
+
+  store.updateState((draft) => {
+    draft.candidates.push(newCand);
+    const provGroups = draft.majorGroups.filter((g) => g.province === province);
+    const evals = provGroups.map((g) => evaluateMajorGroup(g, newCand));
+    const rec = generateRecommendedSlots(evals, '均衡策略', 12);
+    draft.plans.push({
+      id: `plan-${newCand.id}-1`,
+      candidateId: newCand.id,
+      name: '均衡策略志愿表',
+      strategyPreset: '均衡策略',
+      slots: rec.map((r, i) => ({
+        order: i + 1,
+        groupId: r.groupId,
+        majorOrder: r.majorOrder,
+        obeyAdjustment: r.obeyAdjustment,
+      })),
+      updatedAt: new Date().toISOString(),
+    });
+  });
+
+  res.status(201).json(newCand);
+});
+
+app.put('/api/plans/:id', (req, res) => {
+  const { id } = req.params;
+  const patch = req.body as Partial<PortfolioPlan>;
+  let saved: PortfolioPlan | undefined;
+  store.updateState((draft) => {
+    const idx = draft.plans.findIndex((p) => p.id === id);
+    if (idx === -1) return;
+    const normalizedSlots: PortfolioSlot[] = (patch.slots ?? draft.plans[idx].slots).map(
+      (s, i) => ({
+        ...s,
+        order: i + 1,
+      }),
+    );
+    saved = {
+      ...draft.plans[idx],
+      ...patch,
+      slots: normalizedSlots,
+      updatedAt: new Date().toISOString(),
+    };
+    draft.plans[idx] = saved;
+  });
+  if (!saved) {
+    res.status(404).json({ error: '未找到志愿方案' });
+    return;
+  }
+  res.json(saved);
+});
+
+app.post('/api/plans/generate', (req, res) => {
+  const { candidateId, preset, maxSlots } = req.body as {
+    candidateId: string;
+    preset: '名校优先' | '专业优先' | '均衡策略';
+    maxSlots?: number;
+  };
+  const state = store.getState();
+  const cand = state.candidates.find((c) => c.id === candidateId);
+  if (!cand) {
+    res.status(404).json({ error: '考生不存在' });
+    return;
+  }
+  const evals = state.majorGroups
+    .filter((g) => g.province === cand.province)
+    .map((g) => evaluateMajorGroup(g, cand));
+  const rec = generateRecommendedSlots(evals, preset, maxSlots || 12);
+  const newPlan: PortfolioPlan = {
+    id: `plan-${cand.id}-${Date.now()}`,
+    candidateId: cand.id,
+    name: `${preset}（${cand.scenarios[cand.activeScenario].label}）`,
+    strategyPreset: preset,
+    slots: rec.map((r, i) => ({
+      order: i + 1,
+      groupId: r.groupId,
+      majorOrder: r.majorOrder,
+      obeyAdjustment: r.obeyAdjustment,
+    })),
+    updatedAt: new Date().toISOString(),
+  };
+  store.updateState((draft) => {
+    draft.plans.push(newPlan);
+  });
+  res.status(201).json(newPlan);
+});
+
+app.post('/api/simulate', (req, res) => {
+  const { candidateId, slots, iterations } = req.body as {
+    candidateId: string;
+    slots: PortfolioSlot[];
+    iterations?: number;
+  };
+  const state = store.getState();
+  const cand = state.candidates.find((c) => c.id === candidateId);
+  if (!cand) {
+    res.status(404).json({ error: '考生不存在' });
+    return;
+  }
+  const provGroups = state.majorGroups.filter((g) => g.province === cand.province);
+  const evalMap = new Map(provGroups.map((g) => [g.id, evaluateMajorGroup(g, cand)]));
+  const simulation = runPortfolioMonteCarlo(
+    slots,
+    evalMap,
+    cand,
+    Math.min(10000, Math.max(500, iterations || 4000)),
+  );
+  const lintIssues = lintPortfolio(slots, evalMap, cand, simulation);
+  res.json({ simulation, lintIssues });
+});
+
+app.post('/api/brochure/audit', async (req, res) => {
+  const { universityName, rawText, groupId } = req.body as {
+    universityName: string;
+    rawText: string;
+    groupId?: string;
+  };
+  if (!rawText || rawText.trim().length < 10) {
+    res.status(400).json({ error: '请粘贴至少 10 个字符的高校招生章程文本。' });
+    return;
+  }
+  const state = store.getState();
+  const report = await runBrochureDueDiligence(
+    (universityName || '目标高校').trim(),
+    rawText,
+    state.llmSettings,
+    groupId,
+  );
+  const cacheKey = groupId || `custom-${report.universityName}`;
+  store.updateState((draft) => {
+    draft.brochureReports[cacheKey] = report;
+  });
+  res.json(report);
+});
+
+app.put('/api/settings/llm', (req, res) => {
+  const body = req.body as Partial<LlmSettings>;
+  const updated = store.updateState((draft) => {
+    draft.llmSettings = {
+      enabled: body.enabled ?? draft.llmSettings.enabled,
+      baseUrl: body.baseUrl ?? draft.llmSettings.baseUrl,
+      model: body.model ?? draft.llmSettings.model,
+      apiKey:
+        body.apiKey && body.apiKey !== '••••••••'
+          ? body.apiKey.trim()
+          : draft.llmSettings.apiKey,
+    };
+  });
+  res.json({
+    enabled: updated.llmSettings.enabled,
+    baseUrl: updated.llmSettings.baseUrl,
+    model: updated.llmSettings.model,
+    hasApiKey: Boolean(updated.llmSettings.apiKey),
+  });
+});
+
+app.get('/api/templates/:kind', (req, res) => {
+  const { kind } = req.params;
+  if (kind === 'rank-band') {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="rank-band-template.csv"');
+    res.send(RANK_BAND_CSV_TEMPLATE);
+    return;
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="major-group-template.csv"');
+  res.send(MAJOR_GROUP_CSV_TEMPLATE);
+});
+
+app.post('/api/import/rank-bands', (req, res) => {
+  const { csvText, replaceProvince } = req.body as {
+    csvText: string;
+    replaceProvince?: ProvinceCode;
+  };
+  const parsed = parseDelimitedTable(csvText || '');
+  const validation = validateRankBandRows(parsed);
+  if (!validation.valid) {
+    res.status(400).json(validation);
+    return;
+  }
+  store.updateState((draft) => {
+    const provsInImport = new Set(validation.acceptedRows.map((r) => r.province));
+    draft.rankBands = [
+      ...draft.rankBands.filter((r) =>
+        replaceProvince ? r.province !== replaceProvince : !provsInImport.has(r.province),
+      ),
+      ...validation.acceptedRows,
+    ];
+  });
+  res.json(validation);
+});
+
+app.post('/api/import/major-groups', (req, res) => {
+  const { csvText, mode } = req.body as { csvText: string; mode?: 'merge' | 'replace' };
+  const parsed = parseDelimitedTable(csvText || '');
+  const validation = validateMajorGroupRows(parsed);
+  if (!validation.valid) {
+    res.status(400).json(validation);
+    return;
+  }
+  store.updateState((draft) => {
+    if (mode === 'replace') {
+      const provs = new Set(validation.acceptedRows.map((g) => g.province));
+      draft.majorGroups = [
+        ...draft.majorGroups.filter((g) => !provs.has(g.province)),
+        ...validation.acceptedRows,
+      ];
+    } else {
+      const incomingMap = new Map(validation.acceptedRows.map((g) => [g.id, g]));
+      draft.majorGroups = draft.majorGroups.filter((g) => !incomingMap.has(g.id));
+      draft.majorGroups.push(...validation.acceptedRows);
+    }
+    draft.dataNotice = `已于 ${new Date().toLocaleDateString('zh-CN')} 成功导入 ${validation.acceptedRows.length} 条自定义院校专业组数据（已通过强 Schema 校验）。`;
+  });
+  res.json(validation);
+});
+
+app.post('/api/reset-demo', (_req, res) => {
+  const state = store.resetToSeed();
+  res.json({ ok: true, candidates: state.candidates.length, majorGroups: state.majorGroups.length });
+});
+
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`[gaokao-2027-compass] API server running at http://127.0.0.1:${PORT}`);
+});

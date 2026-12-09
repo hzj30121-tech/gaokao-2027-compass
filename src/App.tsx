@@ -1,0 +1,357 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Compass,
+  Layers,
+  GitCompareArrows,
+  FileSearch,
+  Database,
+  Loader2,
+} from 'lucide-react';
+import { lintPortfolio } from '@shared/portfolioLinter';
+import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
+import { evaluateMajorGroup } from '@shared/purityAndFilter';
+import type {
+  CandidateProfile,
+  GroupEvaluation,
+  MajorGroup,
+  PortfolioSlot,
+  ProvinceCode,
+} from '@shared/types';
+import { api, type BootstrapPayload } from './api';
+import { CandidateHeader } from './components/CandidateHeader';
+import { FilterExploreTab } from './components/FilterExploreTab';
+import { PortfolioSandboxTab } from './components/PortfolioSandboxTab';
+import { GroupDiffAuditTab } from './components/GroupDiffAuditTab';
+import { BrochureAgentTab } from './components/BrochureAgentTab';
+import { DataImportCompareTab } from './components/DataImportCompareTab';
+
+type TabKey = 'explore' | 'sandbox' | 'diff' | 'brochure' | 'data';
+
+export function App() {
+  const [data, setData] = useState<BootstrapPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<TabKey>('sandbox');
+  const [activeCandidateId, setActiveCandidateId] = useState<string>('');
+  const [activePlanId, setActivePlanId] = useState<string>('');
+  const [highlightDiffGroupId, setHighlightDiffGroupId] = useState<string | null>(null);
+  const [brochureTargetGroup, setBrochureTargetGroup] = useState<MajorGroup | null>(null);
+
+  const loadBootstrap = useCallback(async () => {
+    try {
+      const payload = await api.bootstrap();
+      setData(payload);
+      setActiveCandidateId((prev) =>
+        payload.candidates.some((c) => c.id === prev)
+          ? prev
+          : payload.candidates[0]?.id ?? '',
+      );
+      setLoadError(null);
+    } catch {
+      setLoadError('无法连接到本地决策引擎服务（端口 3080），请确认已执行 npm run dev。');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBootstrap();
+  }, [loadBootstrap]);
+
+  const activeCandidate = useMemo(() => {
+    if (!data) return undefined;
+    return data.candidates.find((c) => c.id === activeCandidateId) ?? data.candidates[0];
+  }, [data, activeCandidateId]);
+
+  const candidatePlans = useMemo(() => {
+    if (!data || !activeCandidate) return [];
+    return data.plans.filter((p) => p.candidateId === activeCandidate.id);
+  }, [data, activeCandidate]);
+
+  useEffect(() => {
+    if (candidatePlans.length > 0 && !candidatePlans.some((p) => p.id === activePlanId)) {
+      setActivePlanId(candidatePlans[0].id);
+    }
+  }, [candidatePlans, activePlanId]);
+
+  const activePlan = useMemo(
+    () => candidatePlans.find((p) => p.id === activePlanId) ?? candidatePlans[0],
+    [candidatePlans, activePlanId],
+  );
+
+  // 当前省份所有专业组的实时确定性评估
+  const provinceGroups = useMemo(() => {
+    if (!data || !activeCandidate) return [];
+    return data.majorGroups.filter((g) => g.province === activeCandidate.province);
+  }, [data, activeCandidate]);
+
+  const evaluations = useMemo<GroupEvaluation[]>(() => {
+    if (!activeCandidate) return [];
+    return provinceGroups.map((g) => evaluateMajorGroup(g, activeCandidate));
+  }, [provinceGroups, activeCandidate]);
+
+  const evaluationMap = useMemo(
+    () => new Map(evaluations.map((e) => [e.group.id, e])),
+    [evaluations],
+  );
+
+  // 实时蒙特卡洛模拟 + Linter 排雷（零延迟响应拖拽/调剂开关/三档模考切换）
+  const simulation = useMemo(() => {
+    if (!activeCandidate || !activePlan) return null;
+    return runPortfolioMonteCarlo(activePlan.slots, evaluationMap, activeCandidate, 4000);
+  }, [activeCandidate, activePlan, evaluationMap]);
+
+  const lintIssues = useMemo(() => {
+    if (!activeCandidate || !activePlan || !simulation) return [];
+    return lintPortfolio(activePlan.slots, evaluationMap, activeCandidate, simulation);
+  }, [activeCandidate, activePlan, evaluationMap, simulation]);
+
+  const selectedGroupIds = useMemo(() => {
+    const map = new Map<string, number>();
+    (activePlan?.slots ?? []).forEach((s) => map.set(s.groupId, s.order));
+    return map;
+  }, [activePlan]);
+
+  const handleUpdateCandidate = async (patch: Partial<CandidateProfile>) => {
+    if (!activeCandidate) return;
+    const updated = await api.updateCandidate(activeCandidate.id, patch);
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            candidates: prev.candidates.map((c) => (c.id === updated.id ? updated : c)),
+          }
+        : prev,
+    );
+  };
+
+  const handleCreateCandidate = async (
+    name: string,
+    province: ProvinceCode,
+    normalScore: number,
+  ) => {
+    const created = await api.createCandidate({ name, province, normalScore });
+    await loadBootstrap();
+    setActiveCandidateId(created.id);
+  };
+
+  const handleUpdateSlots = async (nextSlots: PortfolioSlot[]) => {
+    if (!activePlan) return;
+    // 乐观更新，保证拖拽/重排丝滑无卡顿
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            plans: prev.plans.map((p) =>
+              p.id === activePlan.id ? { ...p, slots: nextSlots } : p,
+            ),
+          }
+        : prev,
+    );
+    await api.savePlan(activePlan.id, { slots: nextSlots });
+  };
+
+  const handleAddToPortfolio = async (ev: GroupEvaluation) => {
+    if (!activePlan) return;
+    const nextOrder = activePlan.slots.length + 1;
+    const majorOrder = [...ev.group.majors]
+      .sort((a, b) => {
+        const aBlack = ev.blacklistedMajorsInGroup.includes(a.name) ? 1 : 0;
+        const bBlack = ev.blacklistedMajorsInGroup.includes(b.name) ? 1 : 0;
+        if (aBlack !== bBlack) return aBlack - bBlack;
+        return b.employmentScore - a.employmentScore;
+      })
+      .slice(0, 6)
+      .map((m) => m.majorCode);
+
+    const nextSlots: PortfolioSlot[] = [
+      ...activePlan.slots,
+      {
+        order: nextOrder,
+        groupId: ev.group.id,
+        majorOrder,
+        obeyAdjustment: ev.poisonPillPct < 60,
+      },
+    ];
+    await handleUpdateSlots(nextSlots);
+  };
+
+  const handleGeneratePreset = async (preset: '均衡策略' | '名校优先' | '专业优先') => {
+    if (!activeCandidate) return;
+    const created = await api.generatePlan(activeCandidate.id, preset);
+    setData((prev) => (prev ? { ...prev, plans: [...prev.plans, created] } : prev));
+    setActivePlanId(created.id);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-slate-600 gap-2 text-sm">
+        <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
+        正在加载 2027 高考志愿决策工作站...
+      </div>
+    );
+  }
+
+  if (loadError || !data || !activeCandidate) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="max-w-md bg-white border border-rose-200 rounded-xl p-6 text-center space-y-2 shadow-xs">
+          <h2 className="font-bold text-rose-700">服务连接异常</h2>
+          <p className="text-xs text-slate-600">{loadError || '数据加载失败'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const rule = data.provinceRules[activeCandidate.province];
+  const lintErrCount = lintIssues.filter((i) => i.severity === 'error').length;
+  const diffAlertCount = evaluations.filter((e) => e.diffReport.hasStructuralShift).length;
+
+  const tabs: Array<{
+    key: TabKey;
+    label: string;
+    icon: React.ReactNode;
+    badge?: string | number;
+    badgeTone?: string;
+  }> = [
+    {
+      key: 'sandbox',
+      label: '45×6 志愿组合沙盘',
+      icon: <Layers className="w-4 h-4" />,
+      badge: lintErrCount > 0 ? `${lintErrCount} 红灯` : `${activePlan?.slots.length ?? 0} 志愿`,
+      badgeTone:
+        lintErrCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700',
+    },
+    {
+      key: 'explore',
+      label: '物化生筛选与排雷池',
+      icon: <Compass className="w-4 h-4" />,
+      badge: evaluations.length,
+      badgeTone: 'bg-slate-100 text-slate-700',
+    },
+    {
+      key: 'diff',
+      label: '专业组 Diff 审计台',
+      icon: <GitCompareArrows className="w-4 h-4" />,
+      badge: diffAlertCount > 0 ? `${diffAlertCount} 异动` : undefined,
+      badgeTone: 'bg-amber-100 text-amber-800',
+    },
+    {
+      key: 'brochure',
+      label: '方案C · AI 章程尽调室',
+      icon: <FileSearch className="w-4 h-4" />,
+    },
+    {
+      key: 'data',
+      label: '方案对比与数据中心',
+      icon: <Database className="w-4 h-4" />,
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <CandidateHeader
+        candidates={data.candidates}
+        activeCandidate={activeCandidate}
+        rule={rule}
+        dataNotice={data.dataNotice}
+        onSelectCandidate={setActiveCandidateId}
+        onUpdateCandidate={handleUpdateCandidate}
+        onCreateCandidate={handleCreateCandidate}
+      />
+
+      {/* 导航标签页 */}
+      <div className="bg-white border-b border-slate-200 sticky top-0 z-10 no-print">
+        <div className="max-w-7xl mx-auto px-4 flex items-center gap-1 overflow-x-auto">
+          {tabs.map((t) => {
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors ${
+                  active
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.icon}
+                {t.label}
+                {t.badge !== undefined && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${t.badgeTone}`}>
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 主内容区域 */}
+      <main className="max-w-7xl w-full mx-auto px-4 py-5 flex-1">
+        {activeTab === 'sandbox' && (
+          <PortfolioSandboxTab
+            rule={rule}
+            plans={candidatePlans}
+            activePlan={activePlan}
+            evaluationMap={evaluationMap}
+            simulation={simulation}
+            lintIssues={lintIssues}
+            onSelectPlan={setActivePlanId}
+            onUpdateSlots={handleUpdateSlots}
+            onGeneratePreset={handleGeneratePreset}
+          />
+        )}
+
+        {activeTab === 'explore' && (
+          <FilterExploreTab
+            evaluations={evaluations}
+            selectedGroupIds={selectedGroupIds}
+            onAddToPortfolio={handleAddToPortfolio}
+            onInspectBrochure={(ev) => {
+              setBrochureTargetGroup(ev.group);
+              setActiveTab('brochure');
+            }}
+            onInspectDiff={(groupId) => {
+              setHighlightDiffGroupId(groupId);
+              setActiveTab('diff');
+            }}
+          />
+        )}
+
+        {activeTab === 'diff' && (
+          <GroupDiffAuditTab
+            rule={rule}
+            evaluations={evaluations}
+            highlightGroupId={highlightDiffGroupId}
+          />
+        )}
+
+        {activeTab === 'brochure' && (
+          <BrochureAgentTab
+            majorGroups={data.majorGroups}
+            initialGroup={brochureTargetGroup}
+            llmSettings={data.llmSettings}
+            onLlmSettingsUpdated={(next) =>
+              setData((prev) => (prev ? { ...prev, llmSettings: next } : prev))
+            }
+          />
+        )}
+
+        {activeTab === 'data' && (
+          <DataImportCompareTab
+            candidate={activeCandidate}
+            plans={candidatePlans}
+            evaluationMap={evaluationMap}
+            onDataChanged={loadBootstrap}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;

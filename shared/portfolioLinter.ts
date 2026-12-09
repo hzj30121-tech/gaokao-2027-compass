@@ -1,0 +1,237 @@
+import { PROVINCE_RULES } from './provinceRules';
+import type {
+  CandidateProfile,
+  GroupEvaluation,
+  LintIssue,
+  MonteCarloResult,
+  PortfolioSlot,
+} from './types';
+
+/**
+ * 志愿表 Linter 静态排雷审计器（航空/医疗 Checklist 思维）
+ * 强制拦截：选科不符、梯度倒挂、保底断层、不服从调剂高危退档、毒丸专业组调剂风险、体检/单科受限、高学费预警、陕西拆组失真警告
+ */
+export function lintPortfolio(
+  slots: PortfolioSlot[],
+  evaluationMap: Map<string, GroupEvaluation>,
+  candidate: CandidateProfile,
+  simResult: MonteCarloResult,
+): LintIssue[] {
+  const issues: LintIssue[] = [];
+  const rule = PROVINCE_RULES[candidate.province];
+  const ordered = [...slots].sort((a, b) => a.order - b.order);
+
+  if (ordered.length === 0) {
+    issues.push({
+      id: 'empty-portfolio',
+      code: 'PORTFOLIO_EMPTY',
+      severity: 'warning',
+      title: '志愿表为空',
+      detail: '尚未加入任何院校专业组，无法进行梯度与滑档风险审计。',
+      suggestion: '前往“筛选与排雷池”挑选候选专业组，或一键生成“均衡/名校/专业优先”三套初始组合。',
+    });
+    return issues;
+  }
+
+  if (ordered.length > rule.maxParallelGroups) {
+    issues.push({
+      id: 'exceed-max-groups',
+      code: 'EXCEED_PROVINCE_LIMIT',
+      severity: 'error',
+      title: `志愿数量超出${rule.name}上限（${ordered.length}/${rule.maxParallelGroups}）`,
+      detail: `${rule.name}本科普通批平行志愿最多填报 ${rule.maxParallelGroups} 个院校专业组。`,
+      suggestion: `请删减至 ${rule.maxParallelGroups} 个以内。`,
+    });
+  }
+
+  // 1. 整体滑档与退档风险红线
+  if (simResult.slipOutProb > 0.05) {
+    issues.push({
+      id: 'high-slip-risk',
+      code: 'HIGH_SLIP_OUT_RISK',
+      severity: 'error',
+      title: `全表滑档风险过高（${(simResult.slipOutProb * 100).toFixed(1)}%）`,
+      detail: `在 ${simResult.iterations} 次模拟中，未能被任何志愿安全录取的概率达到 ${(simResult.slipOutProb * 100).toFixed(1)}%（安全红线 ≤ 3%）。`,
+      suggestion: '在志愿表末尾追加 2~4 个录中概率 > 95% 的“保底/兜底”院校专业组，并确保其服从调剂且无体检/单科冲突。',
+    });
+  } else if (simResult.slipOutProb > 0.02) {
+    issues.push({
+      id: 'medium-slip-risk',
+      code: 'MEDIUM_SLIP_OUT_RISK',
+      severity: 'warning',
+      title: `存在一定滑档风险（${(simResult.slipOutProb * 100).toFixed(1)}%）`,
+      detail: '保底梯度偏薄，若当年出现理工科位次整体收紧可能触及滑档边界。',
+      suggestion: '建议尾部再补充 1~2 个位次冗余 ≥ 30% 的兜底志愿。',
+    });
+  }
+
+  if (simResult.rejectSlipProb > 0.03) {
+    issues.push({
+      id: 'high-reject-slip',
+      code: 'HIGH_REJECTION_SLIP',
+      severity: 'error',
+      title: `存在退档滑档高危隐患（${(simResult.rejectSlipProb * 100).toFixed(1)}%）`,
+      detail: `${rule.name}平行志愿实行一轮投档（投档比例 ${rule.filingRatioPct}%），一旦因不服从调剂或体检/单科不符被退档，后续所有平行志愿全部作废！`,
+      suggestion: '检查下方标红的“不服从调剂”或体检受限专业组：要么勾选服从调剂，要么直接把含不可接受毒丸专业的组从志愿表中剔除。',
+    });
+  }
+
+  // 2. 重复志愿检测 + 逐槽位静态检查
+  const seenIds = new Set<string>();
+  let prevRank: number | null = null;
+  let prevName = '';
+  let hasFloorGroup = false;
+
+  for (const slot of ordered) {
+    const ev = evaluationMap.get(slot.groupId);
+    if (!ev) continue;
+
+    if (seenIds.has(slot.groupId)) {
+      issues.push({
+        id: `dup-${slot.order}`,
+        code: 'DUPLICATE_GROUP',
+        severity: 'error',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿重复填报：${ev.group.universityName} ${ev.group.groupCode}`,
+        detail: '同一院校专业组在志愿表中出现多次，属于无效占位。',
+        suggestion: '移除重复项，释放平行志愿名额。',
+      });
+    }
+    seenIds.add(slot.groupId);
+
+    if (!ev.eligibleBySubjects) {
+      issues.push({
+        id: `subj-${slot.order}`,
+        code: 'SUBJECT_INELIGIBLE',
+        severity: 'error',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿选科不符：${ev.group.universityName}`,
+        detail: `该专业组要求【${ev.group.subjectReq}】，与考生选科【${candidate.subjects.join('+')}】不匹配，无法投档。`,
+        suggestion: '立即删除该志愿。',
+      });
+    }
+
+    if (ev.standaloneAdmitProb >= 0.94 && slot.obeyAdjustment) {
+      hasFloorGroup = true;
+    }
+
+    // 梯度倒挂检测：后面的志愿比前面的预测位次高出 12% 以上（数值更小）
+    if (prevRank !== null && ev.projectedMinRank < prevRank * 0.88) {
+      issues.push({
+        id: `inv-${slot.order}`,
+        code: 'GRADIENT_INVERSION',
+        severity: 'warning',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿发生梯度倒挂（${ev.group.universityName}）`,
+        detail: `第 ${slot.order} 志愿预测位次（${ev.projectedMinRank}名）显著高于前一志愿 ${prevName}（${prevRank}名）。平行志愿按顺序检索，可能先被前面更低的学校录走导致本志愿沦为“无效志愿”。`,
+        suggestion: '若更喜欢该校，请上移其志愿顺序；否则确认是否为有意安排（例如宁可先去前面某王牌专业）。',
+      });
+    }
+    prevRank = ev.projectedMinRank;
+    prevName = `${ev.group.universityName}${ev.group.groupCode}`;
+
+    // 调剂毒丸检测
+    if (slot.obeyAdjustment && ev.poisonPillPct >= 25) {
+      issues.push({
+        id: `poison-${slot.order}`,
+        code: 'POISON_PILL_ADJUSTMENT',
+        severity: ev.poisonPillPct >= 45 ? 'error' : 'warning',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿存在“调剂毒丸”（黑名单占比 ${ev.poisonPillPct}%）`,
+        detail: `${ev.group.universityName} ${ev.group.groupCode} 包含黑名单专业：${ev.blacklistedMajorsInGroup.join('、')}，且当前勾选了“服从调剂”。踩线进组后有较高概率被调剂至黑名单专业。`,
+        suggestion: '权衡：如果绝不能接受这些专业，不要用“不服从调剂”去赌，而应直接换一个纯净度更高的专业组！',
+      });
+    }
+
+    // 不服从调剂退档高危检测
+    if (!slot.obeyAdjustment && ev.group.majors.length > 1) {
+      const severity = ev.standaloneAdmitProb < 0.85 ? 'error' : 'warning';
+      issues.push({
+        id: `no-obey-${slot.order}`,
+        code: 'DISOBEY_REJECTION_RISK',
+        severity,
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿未勾选“服从调剂”：退档高危`,
+        detail: `${ev.group.universityName} ${ev.group.groupCode} 组内共有 ${ev.group.majors.length} 个专业，当前单志愿过线率 ${(ev.standaloneAdmitProb * 100).toFixed(0)}%。一旦压线进组且所填专业满额，将直接退档滑入征集志愿。`,
+        suggestion: '院校专业组模式下强烈建议：要么勾选服从调剂，要么直接放弃含雷专业组。',
+      });
+    }
+
+    // 体检与单科冲突
+    if (ev.medicalConflicts.length > 0) {
+      issues.push({
+        id: `med-${slot.order}`,
+        code: 'MEDICAL_CONFLICT',
+        severity: 'error',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿触发体检受限：${ev.group.universityName}`,
+        detail: `冲突明细：${ev.medicalConflicts.join('；')}。若被调剂到受限专业同样会被高校退档！`,
+        suggestion: '务必核对高校《招生章程》体检条款，或剔除含受限专业的院校专业组。',
+      });
+    }
+
+    if (ev.singleSubjectConflicts.length > 0) {
+      issues.push({
+        id: `single-${slot.order}`,
+        code: 'SINGLE_SUBJECT_CONFLICT',
+        severity: 'error',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿触发单科成绩限制：${ev.group.universityName}`,
+        detail: `冲突明细：${ev.singleSubjectConflicts.join('；')}。`,
+        suggestion: '请核实模考/高考单科成绩，不达标请勿填报该专业组或对应专业。',
+      });
+    }
+
+    // 学费预警
+    const maxMajorTuition = Math.max(...ev.group.majors.map((m) => m.tuition));
+    if (candidate.maxTuition > 0 && maxMajorTuition > candidate.maxTuition) {
+      issues.push({
+        id: `tuition-${slot.order}`,
+        code: 'HIGH_TUITION_ALERT',
+        severity: 'warning',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿含超预算高学费专业（最高 ¥${maxMajorTuition.toLocaleString()}/年）`,
+        detail: `${ev.group.universityName} ${ev.group.groupCode} 存在学费高于预算上限（¥${candidate.maxTuition.toLocaleString()}/年）的专业（常见于中外合作办学/软件工程高收费方向）。`,
+        suggestion: '请确认家庭可承受该学费，防止误报中外合作组。',
+      });
+    }
+
+    // 陕西/湖南拆组低置信度提醒
+    if (ev.diffReport.confidence === '低') {
+      issues.push({
+        id: `diff-${slot.order}`,
+        code: 'LOW_CONFIDENCE_DIFF',
+        severity: 'warning',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿历史位次置信度偏低（专业组变动/浅样本）`,
+        detail: ev.diffReport.warnings.join(' '),
+        suggestion: '该组不宜作为核心“保底”志愿，建议放在“冲/稳”区间，并前往“专业组 Diff 审计台”核查具体专业变化。',
+      });
+    }
+  }
+
+  if (!hasFloorGroup && ordered.length >= 3) {
+    issues.push({
+      id: 'no-floor-anchor',
+      code: 'MISSING_FLOOR_ANCHOR',
+      severity: 'error',
+      title: '缺少绝对兜底锚点志愿',
+      detail: '志愿表中没有任何一个“录中概率 ≥ 94% 且服从调剂”的兜底专业组。',
+      suggestion: '请在最后 2~3 个槽位放入位次明显低于考生预估位次的稳妥兜底专业组。',
+    });
+  }
+
+  // 严重度排序：error -> warning -> info
+  const orderMap = { error: 0, warning: 1, info: 2 };
+  issues.sort((a, b) => orderMap[a.severity] - orderMap[b.severity]);
+  return issues;
+}

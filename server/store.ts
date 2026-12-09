@@ -1,0 +1,71 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  BrochureAuditReport,
+  CandidateProfile,
+  LlmSettings,
+  MajorGroup,
+  PortfolioPlan,
+  RankBandEntry,
+} from '../shared/types';
+import { createInitialSeedState } from './seedData';
+
+export interface WorkspaceState {
+  version: number;
+  dataNotice: string;
+  rankBands: RankBandEntry[];
+  majorGroups: MajorGroup[];
+  candidates: CandidateProfile[];
+  plans: PortfolioPlan[];
+  brochureReports: Record<string, BrochureAuditReport>;
+  llmSettings: LlmSettings;
+}
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const STATE_FILE = path.join(DATA_DIR, 'user-state.json');
+
+export class LocalWorkspaceStore {
+  private state: WorkspaceState;
+
+  constructor() {
+    this.state = this.loadFromDisk();
+  }
+
+  private loadFromDisk(): WorkspaceState {
+    try {
+      if (fs.existsSync(STATE_FILE)) {
+        const raw = fs.readFileSync(STATE_FILE, 'utf-8');
+        const parsed = JSON.parse(raw) as WorkspaceState;
+        if (parsed && Array.isArray(parsed.majorGroups) && Array.isArray(parsed.candidates)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // 损坏时自动重建默认状态
+    }
+    const seed = createInitialSeedState();
+    this.saveToDisk(seed);
+    return seed;
+  }
+
+  private saveToDisk(next: WorkspaceState): void {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(STATE_FILE, JSON.stringify(next, null, 2), 'utf-8');
+  }
+
+  getState(): WorkspaceState {
+    return this.state;
+  }
+
+  updateState(mutator: (draft: WorkspaceState) => void): WorkspaceState {
+    mutator(this.state);
+    this.saveToDisk(this.state);
+    return this.state;
+  }
+
+  resetToSeed(): WorkspaceState {
+    this.state = createInitialSeedState();
+    this.saveToDisk(this.state);
+    return this.state;
+  }
+}

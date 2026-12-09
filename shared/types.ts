@@ -1,0 +1,298 @@
+export type ProvinceCode = 'SN' | 'HN';
+
+export type SubjectCode = '物理' | '化学' | '生物' | '历史' | '政治' | '地理';
+
+export type SubjectRequirement =
+  | '物理不限'
+  | '物理+化学'
+  | '物理+化学+生物'
+  | '物理+生物';
+
+export type BatchType =
+  | '本科普通批'
+  | '本科提前批'
+  | '国家专项'
+  | '地方专项'
+  | '中外合作';
+
+export type ScenarioKey = 'optimistic' | 'normal' | 'conservative';
+
+export type ConfidenceLevel = '高' | '中' | '低';
+
+export type StrategyTag = '冲' | '稳' | '保' | '兜底';
+
+export interface RankBandEntry {
+  year: number;
+  province: ProvinceCode;
+  score: number;
+  count: number;
+  cumulativeRank: number;
+}
+
+export interface SingleSubjectMin {
+  subject: '英语' | '数学' | '语文' | '物理';
+  minScore: number;
+}
+
+export interface MajorItem {
+  majorCode: string;
+  name: string;
+  category: string;
+  planCount: number;
+  tuition: number;
+  studyYears: number;
+  lastYearMinRank?: number;
+  lastYearMinScore?: number;
+  /** 0-100 行业就业/薪资景气度评分（透明可编辑） */
+  employmentScore: number;
+  /** 0-100 升学/深造友好度评分 */
+  postgradFriendly: number;
+  tags: string[];
+  /** 体检受限关键词，如：色弱、色盲、单色识别不全、裸眼视力 */
+  medicalRestrictions?: string[];
+  singleSubjectMin?: SingleSubjectMin;
+  note?: string;
+}
+
+export interface HistoricalGroupSnapshot {
+  year: number;
+  minScore: number;
+  minRank: number;
+  avgRank?: number;
+  planCount: number;
+  majors: string[];
+  subjectReq: SubjectRequirement;
+}
+
+export interface MajorGroup {
+  id: string;
+  province: ProvinceCode;
+  batchType: BatchType;
+  universityCode: string;
+  universityName: string;
+  /** 如 985 / 211 / 双一流 / 省属重点 / 行业特色 */
+  universityTiers: string[];
+  city: string;
+  provinceLocation: string;
+  cityTier: '一线' | '新一线' | '省会/二线' | '其他';
+  /** 保研率百分比，如 28.5 表示 28.5% */
+  postgradRate: number;
+  disciplineGrade: string;
+  groupCode: string;
+  groupName: string;
+  subjectReq: SubjectRequirement;
+  currentYear: number;
+  currentPlanCount: number;
+  majors: MajorItem[];
+  history: HistoricalGroupSnapshot[];
+  /** 针对陕西2年浅样本：2023-2024老高考物理类同校等效位次参考 */
+  oldGaokaoRefRank?: number;
+  /** 高校招生章程摘录或全文（用于方案C尽调） */
+  brochureText?: string;
+  isDemoData?: boolean;
+}
+
+export interface ScenarioPoint {
+  label: string;
+  score: number;
+  rank: number;
+}
+
+export interface PreferenceWeights {
+  prestige: number;
+  majorEmployment: number;
+  postgrad: number;
+  city: number;
+  purity: number;
+}
+
+export interface CandidateProfile {
+  id: string;
+  name: string;
+  province: ProvinceCode;
+  subjects: SubjectCode[];
+  scenarios: Record<ScenarioKey, ScenarioPoint>;
+  activeScenario: ScenarioKey;
+  /** 考生自身体检标记，如 ['色弱'] */
+  medicalFlags: string[];
+  singleSubjectScores: Partial<Record<'英语' | '数学' | '语文' | '物理', number>>;
+  maxTuition: number;
+  weights: PreferenceWeights;
+  blacklistMajors: string[];
+  preferredMajors: string[];
+  blacklistCities: string[];
+  preferredCities: string[];
+  batchFilter: BatchType[];
+}
+
+export interface PortfolioSlot {
+  order: number;
+  groupId: string;
+  /** 组内最多 6 个专业志愿（按 majorCode 排序） */
+  majorOrder: string[];
+  obeyAdjustment: boolean;
+  userNote?: string;
+}
+
+export interface PortfolioPlan {
+  id: string;
+  candidateId: string;
+  name: string;
+  strategyPreset: '名校优先' | '专业优先' | '均衡策略' | '自定义';
+  slots: PortfolioSlot[];
+  updatedAt: string;
+}
+
+export interface GroupDiffReport {
+  groupId: string;
+  fromYear: number | null;
+  toYear: number;
+  addedMajors: string[];
+  removedMajors: string[];
+  retainedMajors: string[];
+  planDelta: number;
+  planChangePct: number;
+  subjectReqChanged: boolean;
+  rankVolatilityPct: number;
+  hasStructuralShift: boolean;
+  confidence: ConfidenceLevel;
+  warnings: string[];
+}
+
+export interface GroupEvaluation {
+  group: MajorGroup;
+  eligibleBySubjects: boolean;
+  blockedByCity: boolean;
+  blockedByTuition: boolean;
+  blockedByBatch: boolean;
+  /** 专业组纯净度：非黑名单专业计划数占比 (0-100) */
+  purityPct: number;
+  /** 调剂毒丸指数：黑名单专业计划数占比 (0-100) */
+  poisonPillPct: number;
+  preferredMajorRatioPct: number;
+  blacklistedMajorsInGroup: string[];
+  preferredMajorsInGroup: string[];
+  medicalConflicts: string[];
+  singleSubjectConflicts: string[];
+  /** 综合预测有效投档位次（结合历史趋势与计划变化） */
+  projectedMinRank: number;
+  /** 位次估计标准差（用于蒙特卡洛模拟，结合置信度自动放大） */
+  rankStdDev: number;
+  /** 单志愿直接录取参考概率 (0-1) */
+  standaloneAdmitProb: number;
+  strategyTag: StrategyTag;
+  compositeScore: number;
+  scoreBreakdown: {
+    prestige: number;
+    majorEmployment: number;
+    postgrad: number;
+    city: number;
+    purity: number;
+  };
+  diffReport: GroupDiffReport;
+}
+
+export interface SlotSimulationOutcome {
+  order: number;
+  groupId: string;
+  universityName: string;
+  groupCode: string;
+  strategyTag: StrategyTag;
+  /** 该志愿被实际投档录中的概率 (0-1)，受前面志愿拦截影响 */
+  effectiveAdmitProb: number;
+  /** 单独看该志愿的过线概率 (0-1) */
+  standaloneProb: number;
+  /** 投中该组后被调剂到黑名单专业的条件概率 (0-1) */
+  poisonAdjustmentRisk: number;
+  /** 投中该组后因不服从调剂或体检/单科受限被退档的条件概率 (0-1) */
+  rejectionRisk: number;
+  confidence: ConfidenceLevel;
+}
+
+export interface MonteCarloResult {
+  iterations: number;
+  candidateRank: number;
+  /** 整张志愿表成功录取总概率 (0-1) */
+  overallAdmitProb: number;
+  /** 整张志愿表滑档概率 (0-1) */
+  slipOutProb: number;
+  /** 因退档导致的滑档概率 (0-1) */
+  rejectSlipProb: number;
+  /** 录中但被调剂到黑名单专业的总体概率（条件风险价值 CVaR 近似） */
+  overallPoisonRisk: number;
+  expectedTierSummary: {
+    rushProb: number;
+    stableProb: number;
+    safeProb: number;
+    floorProb: number;
+  };
+  slotOutcomes: SlotSimulationOutcome[];
+}
+
+export type LintSeverity = 'error' | 'warning' | 'info';
+
+export interface LintIssue {
+  id: string;
+  code: string;
+  severity: LintSeverity;
+  slotOrder?: number;
+  groupId?: string;
+  title: string;
+  detail: string;
+  suggestion: string;
+}
+
+export type BrochureCategory =
+  | '单科成绩限制'
+  | '体检与身体条件'
+  | '学费与合作办学'
+  | '专业分流与转专业'
+  | '校区与培养模式'
+  | '外语语种限制'
+  | '保研与升学信息';
+
+export interface BrochureFinding {
+  id: string;
+  category: BrochureCategory;
+  severity: 'high' | 'medium' | 'low';
+  summary: string;
+  /** 强制原文逐字引用（防幻觉核心约束） */
+  quote: string;
+  /** 确定性校验器核验 quote 是否真实存在于原文中 */
+  quoteVerified: boolean;
+  startIndex: number;
+  endIndex: number;
+  actionAdvice: string;
+}
+
+export interface BrochureAuditReport {
+  groupId?: string;
+  universityName: string;
+  engineMode: 'deterministic-local' | 'llm-verified';
+  modelUsed?: string;
+  analyzedAt: string;
+  findings: BrochureFinding[];
+  unverifiedCount: number;
+  rawTextLength: number;
+  disclaimer: string;
+}
+
+export interface ImportValidationIssue {
+  row: number;
+  field: string;
+  message: string;
+}
+
+export interface ImportValidationResult<T> {
+  valid: boolean;
+  totalRows: number;
+  acceptedRows: T[];
+  issues: ImportValidationIssue[];
+}
+
+export interface LlmSettings {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
