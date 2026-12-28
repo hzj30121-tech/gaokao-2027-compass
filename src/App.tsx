@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
+  ArrowRightLeft,
   Target,
   Compass,
   Layers,
@@ -23,6 +24,7 @@ import type {
 } from '@shared/types';
 import { api, type BootstrapPayload } from './api';
 import { CandidateHeader } from './components/CandidateHeader';
+import { ScoreLookupTab } from './components/ScoreLookupTab';
 import { TimelineRoadmapTab } from './components/TimelineRoadmapTab';
 import { EliteStrategyTab } from './components/EliteStrategyTab';
 import { FilterExploreTab } from './components/FilterExploreTab';
@@ -31,7 +33,15 @@ import { GroupDiffAuditTab } from './components/GroupDiffAuditTab';
 import { BrochureAgentTab } from './components/BrochureAgentTab';
 import { DataImportCompareTab } from './components/DataImportCompareTab';
 
-type TabKey = 'timeline' | 'strategy' | 'sandbox' | 'explore' | 'diff' | 'brochure' | 'data';
+type TabKey =
+  | 'lookup'
+  | 'timeline'
+  | 'strategy'
+  | 'sandbox'
+  | 'explore'
+  | 'diff'
+  | 'brochure'
+  | 'data';
 
 export function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
@@ -39,7 +49,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [batchAuditing, setBatchAuditing] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabKey>('strategy');
+  const [activeTab, setActiveTab] = useState<TabKey>('lookup');
   const [activeCandidateId, setActiveCandidateId] = useState<string>('');
   const [activePlanId, setActivePlanId] = useState<string>('');
   const [highlightDiffGroupId, setHighlightDiffGroupId] = useState<string | null>(null);
@@ -260,6 +270,13 @@ export function App() {
     badgeTone?: string;
   }> = [
     {
+      key: 'lookup',
+      label: '25/26 分数查可录院校专业',
+      icon: <ArrowRightLeft className="w-4 h-4" />,
+      badge: '双年表',
+      badgeTone: 'bg-emerald-100 text-emerald-700',
+    },
+    {
       key: 'timeline',
       label: '1–6月作战时间轴',
       icon: <CalendarClock className="w-4 h-4" />,
@@ -352,6 +369,21 @@ export function App() {
 
       {/* 主内容区域 */}
       <main className="max-w-7xl w-full mx-auto px-4 py-5 flex-1">
+        {activeTab === 'lookup' && (
+          <ScoreLookupTab
+            candidate={activeCandidate}
+            rule={rule}
+            majorGroups={data.majorGroups}
+            rankBands={data.rankBands}
+            selectedGroupIds={selectedGroupIds}
+            onAddToPortfolio={handleAddToPortfolio}
+            onInspectBrochure={(ev) => {
+              setBrochureTargetGroup(ev.group);
+              setActiveTab('brochure');
+            }}
+          />
+        )}
+
         {activeTab === 'timeline' && (
           <TimelineRoadmapTab
             province={activeCandidate.province}

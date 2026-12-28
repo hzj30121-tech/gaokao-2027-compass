@@ -43,6 +43,12 @@ export interface MajorItem {
   studyYears: number;
   lastYearMinRank?: number;
   lastYearMinScore?: number;
+  /** 2026 年该具体专业在省内的历史最低录取位次与最低分 */
+  history2026Rank?: number;
+  history2026Score?: number;
+  /** 2025 年该具体专业在省内的历史最低录取位次与最低分 */
+  history2025Rank?: number;
+  history2025Score?: number;
   /** 0-100 行业就业/薪资景气度评分（透明可编辑） */
   employmentScore: number;
   /** 0-100 升学/深造友好度评分 */
@@ -350,4 +356,89 @@ export interface LlmSettings {
   baseUrl: string;
   apiKey: string;
   model: string;
+}
+
+export type BenchmarkYear = 2025 | 2026;
+
+export interface DualYearScoreMapping {
+  province: ProvinceCode;
+  baseYear: BenchmarkYear;
+  inputScore: number;
+  /** 以 baseYear 一分一段表换算得到的目标省内位次 */
+  targetRank: number;
+  sameScoreCount: number;
+  /** 同一目标位次在 2026 年对应的等位分与位次 */
+  equivScore2026: number;
+  /** 同一输入分数在 2026 年一分一段表的直接位次 */
+  sameScoreRank2026: number;
+  /** 同一目标位次在 2025 年对应的等位分与位次 */
+  equivScore2025: number;
+  /** 同一输入分数在 2025 年一分一段表的直接位次 */
+  sameScoreRank2025: number;
+  /** 同一分数 2026 相对 2025 的位次漂移（正数表示 2026 同分排名更靠后） */
+  sameScoreRankDrift: number;
+  /** 同一位次 2026 相对 2025 的等位分差（正数表示 2026 同位次分数更高） */
+  equivScoreDelta: number;
+}
+
+export type MajorHistoryVerdict =
+  | '两年稳录该专业'
+  | '单年/压线可录该专业'
+  | '过组线·该热门专业易被调剂'
+  | '两年均未达线';
+
+export interface MajorHistoricalMatch {
+  major: MajorItem;
+  rank2026: number;
+  score2026: number;
+  rank2025: number;
+  score2025: number;
+  admitted2026: boolean;
+  admitted2025: boolean;
+  rankMargin2026: number;
+  rankMargin2025: number;
+  verdict: MajorHistoryVerdict;
+  isBlacklisted: boolean;
+  isPreferred: boolean;
+  hasMedicalConflict: boolean;
+  hasSingleSubjectConflict: boolean;
+}
+
+export type GroupHistoryVerdict =
+  | '25+26两年历史稳录'
+  | '25+26两年历史可录（含压线）'
+  | '单年历史可录·可冲刺'
+  | '历史线偏高（需超常发挥）';
+
+export interface GroupHistoricalMatch {
+  group: MajorGroup;
+  evaluation: GroupEvaluation;
+  groupMinRank2026: number | null;
+  groupMinScore2026: number | null;
+  admittedGroup2026: boolean;
+  rankMargin2026: number | null;
+  scoreMargin2026: number | null;
+  groupMinRank2025: number | null;
+  groupMinScore2025: number | null;
+  admittedGroup2025: boolean;
+  rankMargin2025: number | null;
+  scoreMargin2025: number | null;
+  verdict: GroupHistoryVerdict;
+  majorMatches: MajorHistoricalMatch[];
+  admissibleMajorsCount: number;
+  safeNonBlacklistMajorsCount: number;
+}
+
+export interface ScoreLookupResult {
+  mapping: DualYearScoreMapping;
+  summary: {
+    totalCheckedGroups: number;
+    bothYearsSafeCount: number;
+    bothYearsAdmitCount: number;
+    singleYearRushCount: number;
+    tooHighCount: number;
+    totalAdmissibleMajors: number;
+    totalSafeNonBlacklistMajors: number;
+  };
+  matches: GroupHistoricalMatch[];
 }

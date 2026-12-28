@@ -1,0 +1,265 @@
+import { evaluateMajorGroup } from './purityAndFilter';
+import { mapScoreAcrossYears, rankToScore } from './rankConverter';
+import type {
+  BenchmarkYear,
+  CandidateProfile,
+  GroupHistoricalMatch,
+  GroupHistoryVerdict,
+  MajorGroup,
+  MajorHistoricalMatch,
+  MajorHistoryVerdict,
+  RankBandEntry,
+  ScoreLookupResult,
+} from './types';
+
+function inferMajorHistoricalRanks(
+  group: MajorGroup,
+  groupMinRank2026: number | null,
+  groupMinRank2025: number | null,
+): Map<string, { rank2026: number; rank2025: number }> {
+  const base26 = groupMinRank2026 ?? groupMinRank2025 ?? 10000;
+  const base25 = groupMinRank2025 ?? groupMinRank2026 ?? 10000;
+  const sortedByPopularity = [...group.majors].sort(
+    (a, b) =>
+      b.employmentScore * 0.7 +
+      b.postgradFriendly * 0.3 -
+      (a.employmentScore * 0.7 + a.postgradFriendly * 0.3),
+  );
+  const maxPop = Math.max(
+    1,
+    sortedByPopularity[0]
+      ? sortedByPopularity[0].employmentScore * 0.7 + sortedByPopularity[0].postgradFriendly * 0.3
+      : 80,
+  );
+  const minPop =
+    sortedByPopularity[sortedByPopularity.length - 1]
+      ? sortedByPopularity[sortedByPopularity.length - 1].employmentScore * 0.7 +
+        sortedByPopularity[sortedByPopularity.length - 1].postgradFriendly * 0.3
+      : maxPop;
+
+  const map = new Map<string, { rank2026: number; rank2025: number }>();
+  for (const m of group.majors) {
+    if (m.history2026Rank && m.history2025Rank) {
+      map.set(m.majorCode, { rank2026: m.history2026Rank, rank2025: m.history2025Rank });
+      continue;
+    }
+    const pop = m.employmentScore * 0.7 + m.postgradFriendly * 0.3;
+    // 组内最冷门专业贴近专业组最低位次；最热门专业比最低位次收紧 12%~24%
+    const rel = maxPop > minPop ? (pop - minPop) / (maxPop - minPop) : 0;
+    const tightenFactor = 1 - rel * (group.majors.length > 1 ? 0.2 : 0);
+    map.set(m.majorCode, {
+      rank2026: m.history2026Rank ?? Math.max(10, Math.round(base26 * tightenFactor)),
+      rank2025: m.history2025Rank ?? Math.max(10, Math.round(base25 * tightenFactor)),
+    });
+  }
+  return map;
+}
+
+/**
+ * 结合 2025、2026 两年一分一段表，精确回测某分数在历史上可录取的具体院校、专业组与每一个具体专业
+ */
+export function lookupHistoricalAdmissionsByScore(params: {
+  inputScore: number;
+  baseYear: BenchmarkYear;
+  candidate: CandidateProfile;
+  groups: MajorGroup[];
+  rankBands: RankBandEntry[];
+}): ScoreLookupResult {
+  const { inputScore, baseYear, candidate, groups, rankBands } = params;
+  const province = candidate.province;
+  const mapping = mapScoreAcrossYears(inputScore, province, baseYear, rankBands);
+  const targetRank = mapping.targetRank;
+
+  // 构造以当前查询位次为准的临时考生画像，复用确定性排雷评估器
+  const probeCandidate: CandidateProfile = {
+    ...candidate,
+    activeScenario: 'normal',
+    scenarios: {
+      ...candidate.scenarios,
+      normal: {
+        label: `实时查询（${baseYear}口径 ${inputScore}分）`,
+        score: inputScore,
+        rank: targetRank,
+      },
+    },
+  };
+
+  const provGroups = groups.filter((g) => g.province === province);
+  const matches: GroupHistoricalMatch[] = [];
+
+  for (const group of provGroups) {
+    const evaluation = evaluateMajorGroup(group, probeCandidate);
+    if (!evaluation.eligibleBySubjects) continue;
+
+    const h26 = group.history.find((h) => h.year === 2026) ?? null;
+    const h25 = group.history.find((h) => h.year === 2025) ?? null;
+
+    const groupMinRank2026 = h26 ? h26.minRank : null;
+    const groupMinScore2026 = h26
+      ? h26.minScore || rankToScore(h26.minRank, province, rankBands, 2026)
+      : null;
+    const groupMinRank2025 = h25 ? h25.minRank : null;
+    const groupMinScore2025 = h25
+      ? h25.minScore || rankToScore(h25.minRank, province, rankBands, 2025)
+      : null;
+
+    // 位次数值越小越靠前：targetRank <= minRank 即历史过线可录
+    const rankMargin2026 = groupMinRank2026 !== null ? groupMinRank2026 - targetRank : null;
+    const scoreMargin2026 =
+      groupMinScore2026 !== null
+        ? Math.round((mapping.equivScore2026 - groupMinScore2026) * 10) / 10
+        : null;
+    const admittedGroup2026 = rankMargin2026 !== null && rankMargin2026 >= 0;
+
+    const rankMargin2025 = groupMinRank2025 !== null ? groupMinRank2025 - targetRank : null;
+    const scoreMargin2025 =
+      groupMinScore2025 !== null
+        ? Math.round((mapping.equivScore2025 - groupMinScore2025) * 10) / 10
+        : null;
+    const admittedGroup2025 = rankMargin2025 !== null && rankMargin2025 >= 0;
+
+    // 判定专业组 25+26 综合历史可录结论
+    const safeBuffer = Math.max(250, Math.round(targetRank * 0.08));
+    let verdict: GroupHistoryVerdict;
+    if (
+      admittedGroup2026 &&
+      admittedGroup2025 &&
+      (rankMargin2026 ?? 0) >= safeBuffer &&
+      (rankMargin2025 ?? 0) >= safeBuffer
+    ) {
+      verdict = '25+26两年历史稳录';
+    } else if (admittedGroup2026 && admittedGroup2025) {
+      verdict = '25+26两年历史可录（含压线）';
+    } else if (
+      admittedGroup2026 ||
+      admittedGroup2025 ||
+      ((rankMargin2026 ?? -999999) >= -Math.max(400, Math.round(targetRank * 0.14)))
+    ) {
+      verdict = '单年历史可录·可冲刺';
+    } else {
+      verdict = '历史线偏高（需超常发挥）';
+    }
+
+    // 逐专业回测 25 & 26 历史可录情况
+    const majorRanks = inferMajorHistoricalRanks(group, groupMinRank2026, groupMinRank2025);
+    const majorMatches: MajorHistoricalMatch[] = group.majors.map((major) => {
+      const r = majorRanks.get(major.majorCode)!;
+      const score2026 =
+        major.history2026Score ?? rankToScore(r.rank2026, province, rankBands, 2026);
+      const score2025 =
+        major.history2025Score ?? rankToScore(r.rank2025, province, rankBands, 2025);
+      const mMargin26 = r.rank2026 - targetRank;
+      const mMargin25 = r.rank2025 - targetRank;
+      const admitted2026 = mMargin26 >= 0;
+      const admitted2025 = mMargin25 >= 0;
+
+      let mVerdict: MajorHistoryVerdict;
+      if (admitted2026 && admitted2025) {
+        mVerdict = '两年稳录该专业';
+      } else if (admitted2026 || admitted2025) {
+        mVerdict = '单年/压线可录该专业';
+      } else if (admittedGroup2026 || admittedGroup2025) {
+        mVerdict = '过组线·该热门专业易被调剂';
+      } else {
+        mVerdict = '两年均未达线';
+      }
+
+      const isBlacklisted = evaluation.blacklistedMajorsInGroup.includes(major.name);
+      const isPreferred = evaluation.preferredMajorsInGroup.includes(major.name);
+      const hasMedicalConflict = evaluation.medicalConflicts.some((c) => c.startsWith(major.name));
+      const hasSingleSubjectConflict = evaluation.singleSubjectConflicts.some((c) =>
+        c.startsWith(major.name),
+      );
+
+      return {
+        major,
+        rank2026: r.rank2026,
+        score2026,
+        rank2025: r.rank2025,
+        score2025,
+        admitted2026,
+        admitted2025,
+        rankMargin2026: mMargin26,
+        rankMargin2025: mMargin25,
+        verdict: mVerdict,
+        isBlacklisted,
+        isPreferred,
+        hasMedicalConflict,
+        hasSingleSubjectConflict,
+      };
+    });
+
+    // 组内专业按“可录性 -> 非黑名单 -> 就业分”排序
+    const mOrder: Record<MajorHistoryVerdict, number> = {
+      两年稳录该专业: 0,
+      '单年/压线可录该专业': 1,
+      '过组线·该热门专业易被调剂': 2,
+      两年均未达线: 3,
+    };
+    majorMatches.sort(
+      (a, b) =>
+        mOrder[a.verdict] - mOrder[b.verdict] ||
+        Number(a.isBlacklisted) - Number(b.isBlacklisted) ||
+        b.major.employmentScore - a.major.employmentScore,
+    );
+
+    const admissibleMajorsCount = majorMatches.filter(
+      (m) => m.verdict === '两年稳录该专业' || m.verdict === '单年/压线可录该专业',
+    ).length;
+    const safeNonBlacklistMajorsCount = majorMatches.filter(
+      (m) =>
+        (m.verdict === '两年稳录该专业' || m.verdict === '单年/压线可录该专业') &&
+        !m.isBlacklisted &&
+        !m.hasMedicalConflict &&
+        !m.hasSingleSubjectConflict,
+    ).length;
+
+    matches.push({
+      group,
+      evaluation,
+      groupMinRank2026,
+      groupMinScore2026,
+      admittedGroup2026,
+      rankMargin2026,
+      scoreMargin2026,
+      groupMinRank2025,
+      groupMinScore2025,
+      admittedGroup2025,
+      rankMargin2025,
+      scoreMargin2025,
+      verdict,
+      majorMatches,
+      admissibleMajorsCount,
+      safeNonBlacklistMajorsCount,
+    });
+  }
+
+  // 排序：按最贴合考生的档次（两年稳录 / 两年可录 / 单年冲刺 / 偏高）与院校位次紧贴度
+  const gOrder: Record<GroupHistoryVerdict, number> = {
+    '25+26两年历史可录（含压线）': 0,
+    '25+26两年历史稳录': 1,
+    '单年历史可录·可冲刺': 2,
+    '历史线偏高（需超常发挥）': 3,
+  };
+  matches.sort((a, b) => {
+    if (gOrder[a.verdict] !== gOrder[b.verdict]) return gOrder[a.verdict] - gOrder[b.verdict];
+    return a.evaluation.projectedMinRank - b.evaluation.projectedMinRank;
+  });
+
+  return {
+    mapping,
+    summary: {
+      totalCheckedGroups: matches.length,
+      bothYearsSafeCount: matches.filter((m) => m.verdict === '25+26两年历史稳录').length,
+      bothYearsAdmitCount: matches.filter(
+        (m) =>
+          m.verdict === '25+26两年历史稳录' || m.verdict === '25+26两年历史可录（含压线）',
+      ).length,
+      singleYearRushCount: matches.filter((m) => m.verdict === '单年历史可录·可冲刺').length,
+      tooHighCount: matches.filter((m) => m.verdict === '历史线偏高（需超常发挥）').length,
+      totalAdmissibleMajors: matches.reduce((s, m) => s + m.admissibleMajorsCount, 0),
+      totalSafeNonBlacklistMajors: matches.reduce((s, m) => s + m.safeNonBlacklistMajorsCount, 0),
+    },
+    matches,
+  };
+}

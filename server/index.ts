@@ -388,10 +388,14 @@ app.post('/api/import/rank-bands', (req, res) => {
     return;
   }
   store.updateState((draft) => {
-    const provsInImport = new Set(validation.acceptedRows.map((r) => r.province));
+    const keysInImport = new Set(
+      validation.acceptedRows.map((r) => `${r.province}-${r.year}`),
+    );
     draft.rankBands = [
       ...draft.rankBands.filter((r) =>
-        replaceProvince ? r.province !== replaceProvince : !provsInImport.has(r.province),
+        replaceProvince
+          ? r.province !== replaceProvince
+          : !keysInImport.has(`${r.province}-${r.year}`),
       ),
       ...validation.acceptedRows,
     ];

@@ -39,7 +39,7 @@ export class LocalWorkspaceStore {
         const parsed = JSON.parse(raw) as WorkspaceState;
         if (
           parsed &&
-          parsed.version >= 2 &&
+          parsed.version >= 3 &&
           Array.isArray(parsed.majorGroups) &&
           Array.isArray(parsed.candidates)
         ) {

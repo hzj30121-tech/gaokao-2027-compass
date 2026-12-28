@@ -8,7 +8,12 @@ import {
   analyzeEliteRankStrategy,
   generateEliteStrategySlots,
 } from '../shared/rankBandStrategy';
-import { rankToScore, scoreToRank } from '../shared/rankConverter';
+import {
+  mapScoreAcrossYears,
+  rankToScore,
+  scoreToRank,
+} from '../shared/rankConverter';
+import { lookupHistoricalAdmissionsByScore } from '../shared/scoreLookup';
 import { BATCH_LOCK_CHAIN, filterTimeline } from '../shared/timeline2027';
 import {
   runDeterministicBrochureAudit,
@@ -176,6 +181,49 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     const sim = runPortfolioMonteCarlo(slots, evalMap, snCand, 1000);
     const issues = lintPortfolio(slots, evalMap, snCand, sim, { [xidianCoop.id]: report });
     expect(issues.some((i) => i.code === 'BROCHURE_HIGH_RISK_CLAUSE')).toBe(true);
+  });
+
+  it('2025 vs 2026 双年官方锚点一分一段表：精准还原陕/湘关键分段并计算跨年位次漂移与等位分', () => {
+    // 陕西 630 分：2025=5221名，2026=6305名（同分漂移 +1084名）
+    expect(scoreToRank(630, 'SN', seed.rankBands, 2025)).toBe(5221);
+    expect(scoreToRank(630, 'SN', seed.rankBands, 2026)).toBe(6305);
+    const snMap = mapScoreAcrossYears(630, 'SN', 2026, seed.rankBands);
+    expect(snMap.targetRank).toBe(6305);
+    expect(snMap.sameScoreRankDrift).toBe(1084);
+    expect(snMap.equivScore2025).toBeLessThan(630);
+    expect(snMap.equivScore2025).toBeGreaterThan(620);
+
+    // 湖南 640 分：2025=3787名，2026=5091名（同分漂移 +1304名）
+    expect(scoreToRank(640, 'HN', seed.rankBands, 2025)).toBe(3787);
+    expect(scoreToRank(640, 'HN', seed.rankBands, 2026)).toBe(5091);
+    const hnMap = mapScoreAcrossYears(640, 'HN', 2026, seed.rankBands);
+    expect(hnMap.sameScoreRankDrift).toBe(1304);
+    expect(hnMap.equivScore2025).toBeLessThan(640);
+  });
+
+  it('某分数历史可录院校与具体专业回测：区分“两年稳录该专业”与“过组线但热门专业易被调剂”', () => {
+    const res = lookupHistoricalAdmissionsByScore({
+      inputScore: 633,
+      baseYear: 2026,
+      candidate: snCand,
+      groups: seed.majorGroups,
+      rankBands: seed.rankBands,
+    });
+    expect(res.summary.bothYearsAdmitCount).toBeGreaterThanOrEqual(8);
+    expect(res.summary.totalSafeNonBlacklistMajors).toBeGreaterThanOrEqual(20);
+
+    // 压线刚过四川大学 104 组（最低约 8050 名）的分数，应当能识别出过组线但热门计算机线更高的调剂提示
+    const scuProbe = lookupHistoricalAdmissionsByScore({
+      inputScore: 622,
+      baseYear: 2026,
+      candidate: snCand,
+      groups: seed.majorGroups,
+      rankBands: seed.rankBands,
+    });
+    const scuMatch = scuProbe.matches.find((m) => m.group.id === 'SN-10610-104')!;
+    expect(scuMatch.admittedGroup2026).toBe(true);
+    const csMajor = scuMatch.majorMatches.find((mm) => mm.major.name.includes('计算机'))!;
+    expect(csMajor.verdict).toBe('过组线·该热门专业易被调剂');
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {
