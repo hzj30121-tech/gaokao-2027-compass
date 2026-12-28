@@ -11,7 +11,12 @@ import {
   ArrowRightLeft,
   Building2,
   GraduationCap,
+  Filter,
+  RotateCcw,
+  ChevronsUpDown,
+  Sparkles,
 } from 'lucide-react';
+import { ALL_DISCIPLINE_BUCKETS } from '@shared/disciplineCatalog';
 import { getDualYearComparisonTable } from '@shared/rankConverter';
 import { lookupHistoricalAdmissionsByScore } from '@shared/scoreLookup';
 import type {
@@ -19,7 +24,9 @@ import type {
   CandidateProfile,
   DisciplineBucket,
   GroupEvaluation,
+  GroupHistoricalMatch,
   GroupHistoryVerdict,
+  MajorCrossSchoolSummary,
   MajorGroup,
   MajorHistoryVerdict,
   RankBandEntry,
@@ -37,11 +44,51 @@ interface ScoreLookupTabProps {
   onInspectBrochure: (ev: GroupEvaluation) => void;
 }
 
-const GROUP_VERDICT_BADGE: Record<GroupHistoryVerdict, string> = {
-  '25+26两年历史稳录': 'bg-emerald-100 text-emerald-800 border-emerald-300',
-  '25+26两年历史可录（含压线）': 'bg-indigo-100 text-indigo-800 border-indigo-300',
-  '单年历史可录·可冲刺': 'bg-amber-100 text-amber-900 border-amber-300',
-  '历史线偏高（需超常发挥）': 'bg-slate-100 text-slate-600 border-slate-300',
+type TierFilterKey = '全部' | '985' | '985异地校区' | '211' | '双一流' | '仅实录校准';
+
+const GROUP_VERDICT_META: Record<
+  GroupHistoryVerdict,
+  {
+    title: string;
+    subtitle: string;
+    badgeCls: string;
+    sectionBorder: string;
+    sectionHeaderBg: string;
+    dotCls: string;
+  }
+> = {
+  '25+26两年历史稳录': {
+    title: '一、25+26 两年历史稳录区（高把握 / 稳保主力）',
+    subtitle: '你的等位位次在 2025 与 2026 两年均明显超过该专业组最低线，录取安全边际充足',
+    badgeCls: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    sectionBorder: 'border-emerald-200',
+    sectionHeaderBg: 'bg-emerald-50/80',
+    dotCls: 'bg-emerald-500',
+  },
+  '25+26两年历史可录（含压线）': {
+    title: '二、25+26 两年历史可录区（精准匹配 / 含压线）',
+    subtitle: '两年历史均过线但部分年份余量较薄，填报时须重点核查组内是否含调剂黑名单专业',
+    badgeCls: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+    sectionBorder: 'border-indigo-200',
+    sectionHeaderBg: 'bg-indigo-50/80',
+    dotCls: 'bg-indigo-500',
+  },
+  '单年历史可录·可冲刺': {
+    title: '三、单年历史可录 · 冲刺博弈区（冲一冲）',
+    subtitle: '仅 2025 或 2026 其中一年过线，适合作为平行志愿前段“冲刺位”，切勿放在保底区',
+    badgeCls: 'bg-amber-100 text-amber-900 border-amber-300',
+    sectionBorder: 'border-amber-200',
+    sectionHeaderBg: 'bg-amber-50/80',
+    dotCls: 'bg-amber-500',
+  },
+  '历史线偏高（需超常发挥）': {
+    title: '四、历史线偏高区（参考对照 / 需超常发挥）',
+    subtitle: '2025 与 2026 两年线均高于当前分数，仅作目标标杆对照',
+    badgeCls: 'bg-slate-100 text-slate-600 border-slate-300',
+    sectionBorder: 'border-slate-200',
+    sectionHeaderBg: 'bg-slate-100/80',
+    dotCls: 'bg-slate-400',
+  },
 };
 
 const MAJOR_VERDICT_BADGE: Record<MajorHistoryVerdict, string> = {
@@ -50,6 +97,19 @@ const MAJOR_VERDICT_BADGE: Record<MajorHistoryVerdict, string> = {
   '过组线·该热门专业易被调剂': 'bg-rose-50 text-rose-800 border-rose-200',
   两年均未达线: 'bg-slate-100 text-slate-500 border-slate-200',
 };
+
+const VERDICT_ORDER: GroupHistoryVerdict[] = [
+  '25+26两年历史稳录',
+  '25+26两年历史可录（含压线）',
+  '单年历史可录·可冲刺',
+  '历史线偏高（需超常发挥）',
+];
+
+function matchesTierFilter(group: MajorGroup, tier: TierFilterKey): boolean {
+  if (tier === '全部') return true;
+  if (tier === '仅实录校准') return !group.isDemoData;
+  return group.universityTiers.includes(tier);
+}
 
 export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
   candidate,
@@ -64,24 +124,41 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
   const [inputScore, setInputScore] = useState<number>(activeScenarioScore);
   const [baseYear, setBaseYear] = useState<BenchmarkYear>(2026);
   const [showRankTable, setShowRankTable] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'byMajor' | 'bySchool'>('byMajor');
+
+  // 主视图切换：默认「按稳冲档次查院校专业组」或「按12学科分类查具体专业」
+  const [viewMode, setViewMode] = useState<'bySchool' | 'byMajor'>('bySchool');
   const [selectedDiscipline, setSelectedDiscipline] = useState<DisciplineBucket | '全部'>('全部');
+  const [tierFilter, setTierFilter] = useState<TierFilterKey>('全部');
   const [subjectReqFilter, setSubjectReqFilter] = useState<SubjectRequirement | '全部'>('全部');
   const [verdictFilter, setVerdictFilter] = useState<
     '可录与冲刺' | '两年稳录' | '两年可录' | '单年冲刺' | '全部'
   >('可录与冲刺');
   const [keyword, setKeyword] = useState('');
   const [onlySafeNonBlacklist, setOnlySafeNonBlacklist] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(24);
+
+  // 折叠控制：默认清爽摘要视图，按需点击展开逐专业/跨校明细，告别万字大表刷屏
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
+  const [sectionLimits, setSectionLimits] = useState<Record<string, number>>({});
 
   useEffect(() => {
     setInputScore(activeScenarioScore);
   }, [activeScenarioScore, candidate.id]);
 
-  // 筛选条件变化时重置分页，保证导入数千条官方全专业大表时依然丝滑流畅
+  // 切换筛选条件时重置展开集合与分页上限
   useEffect(() => {
-    setVisibleLimit(24);
-  }, [viewMode, selectedDiscipline, subjectReqFilter, verdictFilter, keyword, onlySafeNonBlacklist, inputScore, baseYear]);
+    setExpandedKeys(new Set());
+    setSectionLimits({});
+  }, [
+    viewMode,
+    selectedDiscipline,
+    tierFilter,
+    subjectReqFilter,
+    verdictFilter,
+    keyword,
+    onlySafeNonBlacklist,
+    inputScore,
+    baseYear,
+  ]);
 
   const result = useMemo(
     () =>
@@ -100,10 +177,16 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
     [candidate.province, rankBands],
   );
 
-  // 视图 A：按院校专业组筛选
-  const filteredSchoolMatches = useMemo(() => {
+  const groupMap = useMemo(
+    () => new Map(majorGroups.map((g) => [g.id, g])),
+    [majorGroups],
+  );
+
+  // ==================== 视图一数据：按「稳/准/冲/偏高」4 档分组整理院校专业组 ====================
+  const groupedSchools = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    return result.matches.filter((m) => {
+    const filtered = result.matches.filter((m) => {
+      if (!matchesTierFilter(m.group, tierFilter)) return false;
       if (subjectReqFilter !== '全部' && m.group.subjectReq !== subjectReqFilter) return false;
       if (
         selectedDiscipline !== '全部' &&
@@ -114,9 +197,7 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
       if (verdictFilter === '可录与冲刺' && m.verdict === '历史线偏高（需超常发挥）') {
         return false;
       }
-      if (verdictFilter === '两年稳录' && m.verdict !== '25+26两年历史稳录') {
-        return false;
-      }
+      if (verdictFilter === '两年稳录' && m.verdict !== '25+26两年历史稳录') return false;
       if (
         verdictFilter === '两年可录' &&
         m.verdict !== '25+26两年历史稳录' &&
@@ -124,18 +205,15 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
       ) {
         return false;
       }
-      if (verdictFilter === '单年冲刺' && m.verdict !== '单年历史可录·可冲刺') {
-        return false;
-      }
-      if (onlySafeNonBlacklist && m.safeNonBlacklistMajorsCount === 0) {
-        return false;
-      }
+      if (verdictFilter === '单年冲刺' && m.verdict !== '单年历史可录·可冲刺') return false;
+      if (onlySafeNonBlacklist && m.safeNonBlacklistMajorsCount === 0) return false;
       if (q) {
         const hay = [
           m.group.universityName,
           m.group.city,
           m.group.groupCode,
           m.group.groupName,
+          m.group.universityTiers.join(' '),
           ...m.group.majors.map((x) => `${x.name} ${x.category}`),
         ]
           .join(' ')
@@ -144,8 +222,20 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
       }
       return true;
     });
+
+    const buckets = new Map<GroupHistoryVerdict, GroupHistoricalMatch[]>();
+    for (const v of VERDICT_ORDER) buckets.set(v, []);
+    for (const item of filtered) {
+      buckets.get(item.verdict)?.push(item);
+    }
+
+    return VERDICT_ORDER.map((verdict) => ({
+      verdict,
+      items: buckets.get(verdict) ?? [],
+    })).filter((b) => b.items.length > 0);
   }, [
     result.matches,
+    tierFilter,
     subjectReqFilter,
     selectedDiscipline,
     verdictFilter,
@@ -153,63 +243,135 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
     keyword,
   ]);
 
-  // 视图 B：按「物理类全专业」横向查可录高校
-  const filteredMajorIndex = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    return result.byMajorIndex
-      .map((entry) => {
-        if (selectedDiscipline !== '全部' && entry.discipline !== selectedDiscipline) {
-          return null;
-        }
-        const options = entry.options.filter((opt) => {
-          if (subjectReqFilter !== '全部' && opt.subjectReq !== subjectReqFilter) return false;
-          const v = opt.majorMatch.verdict;
-          if (verdictFilter === '可录与冲刺' && v === '两年均未达线') return false;
-          if (verdictFilter === '两年稳录' && v !== '两年稳录该专业') return false;
-          if (
-            verdictFilter === '两年可录' &&
-            v !== '两年稳录该专业' &&
-            v !== '单年/压线可录该专业'
-          ) {
-            return false;
-          }
-          if (
-            verdictFilter === '单年冲刺' &&
-            v !== '单年/压线可录该专业' &&
-            v !== '过组线·该热门专业易被调剂'
-          ) {
-            return false;
-          }
-          if (
-            onlySafeNonBlacklist &&
-            (opt.majorMatch.isBlacklisted ||
-              opt.majorMatch.hasMedicalConflict ||
-              opt.majorMatch.hasSingleSubjectConflict)
-          ) {
-            return false;
-          }
-          if (q) {
-            const hay = `${entry.normalizedMajorName} ${entry.discipline} ${opt.universityName} ${opt.city} ${opt.majorMatch.major.name}`.toLowerCase();
-            if (!hay.includes(q)) return false;
-          }
-          return true;
-        });
+  const totalFilteredSchools = useMemo(
+    () => groupedSchools.reduce((sum, sec) => sum + sec.items.length, 0),
+    [groupedSchools],
+  );
 
-        if (options.length === 0) return null;
-        return {
-          ...entry,
-          options,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+  // ==================== 视图二数据：严格按「12 大学科门类」归类整理具体专业 ====================
+  const groupedMajorsByDiscipline = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    const byDisc = new Map<DisciplineBucket, MajorCrossSchoolSummary[]>();
+
+    for (const entry of result.byMajorIndex) {
+      if (selectedDiscipline !== '全部' && entry.discipline !== selectedDiscipline) continue;
+      const options = entry.options.filter((opt) => {
+        const grp = groupMap.get(opt.groupId);
+        if (grp && !matchesTierFilter(grp, tierFilter)) return false;
+        if (subjectReqFilter !== '全部' && opt.subjectReq !== subjectReqFilter) return false;
+        const v = opt.majorMatch.verdict;
+        if (verdictFilter === '可录与冲刺' && v === '两年均未达线') return false;
+        if (verdictFilter === '两年稳录' && v !== '两年稳录该专业') return false;
+        if (
+          verdictFilter === '两年可录' &&
+          v !== '两年稳录该专业' &&
+          v !== '单年/压线可录该专业'
+        ) {
+          return false;
+        }
+        if (
+          verdictFilter === '单年冲刺' &&
+          v !== '单年/压线可录该专业' &&
+          v !== '过组线·该热门专业易被调剂'
+        ) {
+          return false;
+        }
+        if (
+          onlySafeNonBlacklist &&
+          (opt.majorMatch.isBlacklisted ||
+            opt.majorMatch.hasMedicalConflict ||
+            opt.majorMatch.hasSingleSubjectConflict)
+        ) {
+          return false;
+        }
+        if (q) {
+          const hay = `${entry.normalizedMajorName} ${entry.discipline} ${opt.universityName} ${opt.city} ${opt.majorMatch.major.name}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (options.length === 0) continue;
+      const bothSafe = options.filter((o) => o.majorMatch.verdict === '两年稳录该专业').length;
+      const list = byDisc.get(entry.discipline) ?? [];
+      list.push({
+        ...entry,
+        options,
+        totalSchools: options.length,
+        bothYearsSafeSchools: bothSafe,
+      });
+      byDisc.set(entry.discipline, list);
+    }
+
+    return ALL_DISCIPLINE_BUCKETS.map((discipline) => {
+      const majors = (byDisc.get(discipline) ?? []).sort(
+        (a, b) =>
+          b.bothYearsSafeSchools - a.bothYearsSafeSchools || b.options.length - a.options.length,
+      );
+      const totalOptions = majors.reduce((s, m) => s + m.options.length, 0);
+      return { discipline, majors, totalOptions };
+    }).filter((d) => d.majors.length > 0);
   }, [
     result.byMajorIndex,
+    groupMap,
     selectedDiscipline,
+    tierFilter,
     subjectReqFilter,
     verdictFilter,
     onlySafeNonBlacklist,
     keyword,
   ]);
+
+  const totalFilteredMajorCategories = useMemo(
+    () => groupedMajorsByDiscipline.reduce((sum, d) => sum + d.majors.length, 0),
+    [groupedMajorsByDiscipline],
+  );
+
+  const toggleExpand = (key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const handleToggleExpandAll = () => {
+    if (expandedKeys.size > 0) {
+      setExpandedKeys(new Set());
+      return;
+    }
+    const keys = new Set<string>();
+    if (viewMode === 'bySchool') {
+      groupedSchools.forEach((sec) => {
+        const limit = sectionLimits[sec.verdict] ?? 10;
+        sec.items.slice(0, limit).forEach((m) => keys.add(`school:${m.group.id}`));
+      });
+    } else {
+      groupedMajorsByDiscipline.forEach((d) => {
+        const limit = sectionLimits[d.discipline] ?? 8;
+        d.majors.slice(0, limit).forEach((m) => keys.add(`major:${d.discipline}:${m.normalizedMajorName}`));
+      });
+    }
+    setExpandedKeys(keys);
+  };
+
+  const resetFilters = () => {
+    setSelectedDiscipline('全部');
+    setTierFilter('全部');
+    setSubjectReqFilter('全部');
+    setVerdictFilter('可录与冲刺');
+    setKeyword('');
+    setOnlySafeNonBlacklist(false);
+  };
+
+  const hasActiveFilters =
+    selectedDiscipline !== '全部' ||
+    tierFilter !== '全部' ||
+    subjectReqFilter !== '全部' ||
+    verdictFilter !== '可录与冲刺' ||
+    keyword.trim().length > 0 ||
+    onlySafeNonBlacklist;
 
   const { mapping, summary, disciplineStats } = result;
   const quickScores =
@@ -218,20 +380,20 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
       : [652, 648, 640, 637, 628, 623, 605];
 
   return (
-    <div className="space-y-5">
-      {/* 1. 顶部 25/26 一分一段双年等位分精准换算台 */}
+    <div className="space-y-4">
+      {/* 1. 顶部：双年一分一段等位分换算台（清爽聚焦版） */}
       <div className="bg-white/95 rounded-2xl border border-indigo-200/80 p-5 space-y-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <ArrowRightLeft className="w-5 h-5 text-indigo-600" />
-              2025 / 2026 双年一分一段等位分换算 · 物理类全专业历史可录院校精确查询
+              25/26 双年等位分换算 · 分档分类查可录院校与具体专业
             </h2>
             <p className="text-xs text-slate-600">
-              覆盖{rule.name}物理类全部{' '}
-              <strong>{summary.coveredDisciplinesCount} 大学科门类</strong>、
-              <strong>{summary.uniqueMajorNamesCount} 类具体专业</strong>
-              （含工学/医学/理学/经济学/管理学/法学/教育师范/农学/文学外语新闻，涵盖物理不限、物+化、物+化+生），输入任意分数立即消除跨年位次漂移并回测历史可录明细。
+              覆盖{rule.name}物理类 <strong>12 大学科门类</strong>、
+              <strong>{summary.uniqueMajorNamesCount} 类具体专业</strong>；结果已按「
+              <strong>稳录 / 精准可录 / 单年冲刺</strong>」与「<strong>12 学科目录</strong>
+              」自动分组折叠，点开即可查看逐专业 25/26 明细。
             </p>
           </div>
 
@@ -241,13 +403,13 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
             className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
           >
             <Table2 className="w-4 h-4" />
-            {showRankTable ? '收起' : '展开'} 25 vs 26 一分一段对照表
+            {showRankTable ? '收起' : '展开'} 25 vs 26 一分一段表
             {showRankTable ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
 
-        {/* 分数输入 + 口径切换 + 快捷分数胶囊 */}
-        <div className="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+        {/* 分数输入条 */}
+        <div className="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
           <div className="flex items-center gap-2">
             <label className="text-xs font-bold text-slate-700">查询分数：</label>
             <input
@@ -256,37 +418,37 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
               max={700}
               value={inputScore}
               onChange={(e) => setInputScore(Number(e.target.value))}
-              className="w-24 text-lg font-extrabold text-indigo-700 bg-white border border-indigo-300 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-24 text-lg font-extrabold text-indigo-700 bg-white border border-indigo-300 rounded-lg px-2.5 py-1 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <span className="text-xs text-slate-600 font-medium">分</span>
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-slate-600 font-medium">一分一段口径：</span>
+            <span className="text-slate-600 font-medium">口径：</span>
             {([2026, 2025] as const).map((yr) => (
               <button
                 key={yr}
                 type="button"
                 onClick={() => setBaseYear(yr)}
-                className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg border font-semibold cursor-pointer ${
                   baseYear === yr
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                 }`}
               >
-                {yr}年口径{yr === 2026 ? '（最新）' : ''}
+                {yr}年{yr === 2026 ? '（最新）' : ''}
               </button>
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-xs ml-auto">
-            <span className="text-slate-500">快捷试算：</span>
+          <div className="flex flex-wrap items-center gap-1 text-xs ml-auto">
+            <span className="text-slate-500 mr-1">快捷试算：</span>
             {quickScores.map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setInputScore(s)}
-                className={`px-2 py-1 rounded border cursor-pointer ${
+                className={`px-2 py-1 rounded-md border tabular-nums cursor-pointer ${
                   inputScore === s
                     ? 'bg-slate-900 text-white border-slate-900 font-bold'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -298,109 +460,87 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
           </div>
         </div>
 
-        {/* 4 块核心等位分与全专业覆盖 KPI */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="rounded-xl bg-gradient-to-br from-indigo-50 to-sky-50/70 border border-indigo-200 p-3.5 shadow-2xs">
-            <div className="text-indigo-800 font-semibold">
-              目标省内位次（按 {mapping.baseYear} 表）
+        {/* 4 块精炼 KPI */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl bg-gradient-to-br from-indigo-50 to-sky-50/70 border border-indigo-200 p-3">
+            <div className="text-indigo-800 font-semibold">目标省内位次（{mapping.baseYear} 表）</div>
+            <div className="text-2xl font-extrabold text-indigo-950 mt-0.5 tabular-nums">
+              {mapping.targetRank.toLocaleString()} <span className="text-xs font-semibold text-indigo-700">名</span>
             </div>
-            <div className="text-2xl font-extrabold text-indigo-950 mt-1 tabular-nums">
-              {mapping.targetRank.toLocaleString()}{' '}
-              <span className="text-xs font-semibold text-indigo-700">名</span>
-            </div>
-            <div className="text-[11px] text-indigo-700 mt-0.5 tabular-nums">
-              该分段同分密度约 {mapping.sameScoreCount} 人/分
+            <div className="text-[11px] text-indigo-700 tabular-nums">
+              同分密度约 {mapping.sameScoreCount} 人/分
             </div>
           </div>
 
-          <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs">
-            <div className="text-slate-600 font-semibold">换算 2026 年等位分</div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+          <div className="rounded-xl bg-white border border-slate-200 p-3">
+            <div className="text-slate-600 font-semibold">2026 等位分</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-0.5 tabular-nums">
               {mapping.equivScore2026} <span className="text-xs font-semibold text-slate-500">分</span>
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-              2026 直接考 {mapping.inputScore} 分 = {mapping.sameScoreRank2026.toLocaleString()} 名
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              26 考 {mapping.inputScore} 分 = {mapping.sameScoreRank2026.toLocaleString()} 名
             </div>
           </div>
 
-          <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs">
-            <div className="text-slate-600 font-semibold">换算 2025 年等位分</div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+          <div className="rounded-xl bg-white border border-slate-200 p-3">
+            <div className="text-slate-600 font-semibold">2025 等位分</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-0.5 tabular-nums">
               {mapping.equivScore2025} <span className="text-xs font-semibold text-slate-500">分</span>
             </div>
-            <div className="text-[11px] text-amber-700 font-semibold mt-0.5 tabular-nums">
-              同分漂移：{mapping.sameScoreRankDrift >= 0 ? '+' : ''}
-              {mapping.sameScoreRankDrift.toLocaleString()} 名（等位差{' '}
-              {mapping.equivScoreDelta >= 0 ? '+' : ''}
-              {mapping.equivScoreDelta} 分）
+            <div className="text-[11px] text-amber-700 font-semibold tabular-nums">
+              同分漂移 {mapping.sameScoreRankDrift >= 0 ? '+' : ''}
+              {mapping.sameScoreRankDrift.toLocaleString()} 名
             </div>
           </div>
 
-          <div className="rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50/70 border border-emerald-200 p-3.5 shadow-2xs">
-            <div className="text-emerald-800 font-semibold">物理类全专业历史可录总览</div>
-            <div className="text-2xl font-extrabold text-emerald-950 mt-1 tabular-nums">
-              {summary.totalAdmissibleMajors}{' '}
-              <span className="text-xs font-semibold text-emerald-700">个专业项可录</span>
+          <div className="rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50/70 border border-emerald-200 p-3">
+            <div className="text-emerald-800 font-semibold">当前分数历史可录总览</div>
+            <div className="text-2xl font-extrabold text-emerald-950 mt-0.5 tabular-nums">
+              {summary.bothYearsAdmitCount} <span className="text-xs font-semibold text-emerald-700">组两年可录</span>
             </div>
-            <div className="text-[11px] text-emerald-800 mt-0.5 tabular-nums">
-              覆盖 {summary.coveredDisciplinesCount}/12 学科门类 · 两年可录{' '}
-              <strong>{summary.bothYearsAdmitCount}</strong> 个专业组
+            <div className="text-[11px] text-emerald-800 tabular-nums">
+              含 {summary.bothYearsSafeCount} 组稳录 · {summary.singleYearRushCount} 组单年可冲
             </div>
           </div>
         </div>
 
-        {/* 展开：2025 vs 2026 一分一段对照表 */}
+        {/* 可折叠 25 vs 26 一分一段表 */}
         {showRankTable && (
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 flex items-center justify-between">
-              <span>{rule.name}物理类 2025 vs 2026 一分一段关键分段对照表</span>
-              <span className="text-[11px] font-normal text-slate-600">
-                点击任意分数行即刻试算该分数可录院校与全专业
-              </span>
+              <span>{rule.name}物理类 2025 vs 2026 一分一段对照表（点击行立即试算）</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <th className="py-2 px-3">分数</th>
-                    <th className="py-2 px-3">2025 累计位次</th>
-                    <th className="py-2 px-3">2025 本段人数</th>
-                    <th className="py-2 px-3">2026 累计位次</th>
-                    <th className="py-2 px-3">2026 本段人数</th>
-                    <th className="py-2 px-3">26 较 25 同分位次漂移</th>
+                    <th className="py-2 px-3">2025 位次</th>
+                    <th className="py-2 px-3">2025 同分人数</th>
+                    <th className="py-2 px-3">2026 位次</th>
+                    <th className="py-2 px-3">2026 同分人数</th>
+                    <th className="py-2 px-3">26 较 25 漂移</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {dualTableRows.map((r) => {
-                    const isNear = Math.abs(r.score - inputScore) <= 4;
-                    return (
-                      <tr
-                        key={r.score}
-                        onClick={() => setInputScore(r.score)}
-                        className={`cursor-pointer ${
-                          isNear ? 'bg-indigo-50 font-semibold' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <td className="py-2 px-3 font-bold text-slate-900">{r.score} 分</td>
-                        <td className="py-2 px-3">{r.rank2025.toLocaleString()} 名</td>
-                        <td className="py-2 px-3 text-slate-500">{r.count2025} 人</td>
-                        <td className="py-2 px-3 text-indigo-700 font-semibold">
-                          {r.rank2026.toLocaleString()} 名
-                        </td>
-                        <td className="py-2 px-3 text-slate-500">{r.count2026} 人</td>
-                        <td
-                          className={`py-2 px-3 font-semibold ${
-                            r.rankDrift > 0 ? 'text-amber-700' : 'text-emerald-700'
-                          }`}
-                        >
-                          {r.rankDrift >= 0
-                            ? `+${r.rankDrift.toLocaleString()}`
-                            : r.rankDrift.toLocaleString()}{' '}
-                          名
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {dualTableRows.map((r) => (
+                    <tr
+                      key={r.score}
+                      onClick={() => setInputScore(r.score)}
+                      className={`cursor-pointer ${
+                        Math.abs(r.score - inputScore) <= 4 ? 'bg-indigo-50 font-semibold' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="py-1.5 px-3 font-bold text-slate-900">{r.score} 分</td>
+                      <td className="py-1.5 px-3">{r.rank2025.toLocaleString()} 名</td>
+                      <td className="py-1.5 px-3 text-slate-500">{r.count2025} 人</td>
+                      <td className="py-1.5 px-3 text-indigo-700 font-semibold">{r.rank2026.toLocaleString()} 名</td>
+                      <td className="py-1.5 px-3 text-slate-500">{r.count2026} 人</td>
+                      <td className={`py-1.5 px-3 font-semibold ${r.rankDrift > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                        {r.rankDrift >= 0 ? `+${r.rankDrift.toLocaleString()}` : r.rankDrift.toLocaleString()} 名
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -408,594 +548,670 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
         )}
       </div>
 
-      {/* 2. 物理类全部 12 大学科门类全景导航 */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold text-slate-800">
-            物理类全学科门类筛选（括号内为当前分数【历史可录专业项 / 门类总项】）
-          </div>
-
-          {/* 双视图切换器 */}
-          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode('byMajor')}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
-                viewMode === 'byMajor'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              按物理类全专业查校（推荐）
-            </button>
+      {/* 2. 整洁的双排结构化分类工具栏（消除原先杂乱按钮堆叠） */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-xs">
+        {/* 第一排：核心视图大切换 + 搜索 + 展开/收起全部 */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-xl border border-indigo-200 bg-indigo-50/60 p-1 text-xs font-bold">
             <button
               type="button"
               onClick={() => setViewMode('bySchool')}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg cursor-pointer transition-all ${
                 viewMode === 'bySchool'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-700 hover:text-indigo-700'
               }`}
             >
-              <Building2 className="w-3.5 h-3.5" />
-              按院校专业组查专业
+              <Building2 className="w-4 h-4" />
+              按「稳/准/冲」分档查院校（{totalFilteredSchools} 组）
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('byMajor')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg cursor-pointer transition-all ${
+                viewMode === 'byMajor'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-700 hover:text-indigo-700'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              按「12 学科门类」归类查专业（{totalFilteredMajorCategories} 类）
             </button>
           </div>
-        </div>
 
-        <div className="flex flex-wrap gap-1.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setSelectedDiscipline('全部')}
-            className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-              selectedDiscipline === '全部'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            全部 12 学科门类 ({summary.totalAdmissibleMajors})
-          </button>
-          {disciplineStats.map((d) => {
-            const active = selectedDiscipline === d.discipline;
-            return (
-              <button
-                key={d.discipline}
-                type="button"
-                onClick={() => setSelectedDiscipline(d.discipline)}
-                className={`px-2.5 py-1.5 rounded-lg border font-medium cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
-                    : d.admissibleMajors > 0
-                      ? 'bg-slate-50 text-slate-800 border-slate-200 hover:border-indigo-300'
-                      : 'bg-white text-slate-400 border-slate-200'
-                }`}
-              >
-                {d.discipline}{' '}
-                <span className={active ? 'text-indigo-100' : 'text-emerald-700 font-semibold'}>
-                  ({d.admissibleMajors}/{d.totalMajors})
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 细粒度筛选：可录档次 + 选科要求 + 搜索 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ['可录与冲刺', '全部可录与冲刺'],
-                ['两年稳录', '✅ 两年稳录'],
-                ['两年可录', '🟢 两年可录'],
-                ['单年冲刺', '🟡 单年/压线冲刺'],
-                ['全部', '含历史偏高'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setVerdictFilter(key)}
-                className={`px-2.5 py-1 rounded-full border font-semibold cursor-pointer ${
-                  verdictFilter === key
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-
-            <select
-              value={subjectReqFilter}
-              onChange={(e) => setSubjectReqFilter(e.target.value as SubjectRequirement | '全部')}
-              className="border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700"
-            >
-              <option value="全部">全部物理选科要求</option>
-              <option value="物理不限">物理不限（经管/法学/文传）</option>
-              <option value="物理+化学">物理+化学（理工主力）</option>
-              <option value="物理+化学+生物">物理+化学+生物（医学/农学）</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={onlySafeNonBlacklist}
-                onChange={(e) => setOnlySafeNonBlacklist(e.target.checked)}
-                className="accent-indigo-600"
-              />
-              过滤黑名单与体检/单科冲突
-            </label>
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
               <input
                 type="text"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜具体专业或院校（如：金融/法学/临床/电气）..."
-                className="pl-8 pr-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-60 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                placeholder="搜院校/专业/城市（如：电气、临床、中南）"
+                className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg w-60 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={handleToggleExpandAll}
+              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <ChevronsUpDown className="w-3.5 h-3.5" />
+              {expandedKeys.size > 0 ? '全部收起明细' : '展开当前页明细'}
+            </button>
           </div>
+        </div>
+
+        {/* 第二排：结构化下拉精筛（学科 + 院校层次 + 可录档次 + 选科 + 排雷开关） */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+          <span className="inline-flex items-center gap-1 font-bold text-slate-500">
+            <Filter className="w-3.5 h-3.5" />
+            精细分类：
+          </span>
+
+          <select
+            value={selectedDiscipline}
+            onChange={(e) => setSelectedDiscipline(e.target.value as DisciplineBucket | '全部')}
+            className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800"
+          >
+            <option value="全部">全部 12 学科门类（{summary.totalAdmissibleMajors} 项可录）</option>
+            {disciplineStats.map((d) => (
+              <option key={d.discipline} value={d.discipline}>
+                {d.discipline}（可录 {d.admissibleMajors} / {d.totalMajors}）
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={tierFilter}
+            onChange={(e) => setTierFilter(e.target.value as TierFilterKey)}
+            className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800"
+          >
+            <option value="全部">全部院校层次</option>
+            <option value="仅实录校准">★ 仅看 25/26 实录投档校准</option>
+            <option value="985">985 工程高校</option>
+            <option value="985异地校区">985 异地校区（同源套利）</option>
+            <option value="211">211 工程高校</option>
+            <option value="双一流">双一流高校</option>
+          </select>
+
+          <select
+            value={verdictFilter}
+            onChange={(e) =>
+              setVerdictFilter(
+                e.target.value as '可录与冲刺' | '两年稳录' | '两年可录' | '单年冲刺' | '全部',
+              )
+            }
+            className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800"
+          >
+            <option value="可录与冲刺">全部可录与冲刺（推荐）</option>
+            <option value="两年稳录">只看 25+26 两年稳录</option>
+            <option value="两年可录">只看两年均过线</option>
+            <option value="单年冲刺">只看单年可冲刺</option>
+            <option value="全部">显示全部（含历史偏高）</option>
+          </select>
+
+          <select
+            value={subjectReqFilter}
+            onChange={(e) => setSubjectReqFilter(e.target.value as SubjectRequirement | '全部')}
+            className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700"
+          >
+            <option value="全部">全部物理选科</option>
+            <option value="物理+化学">物理+化学（理工主力）</option>
+            <option value="物理不限">物理不限（经管法文）</option>
+            <option value="物理+化学+生物">物理+化学+生物（医农）</option>
+          </select>
+
+          <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer ml-1">
+            <input
+              type="checkbox"
+              checked={onlySafeNonBlacklist}
+              onChange={(e) => setOnlySafeNonBlacklist(e.target.checked)}
+              className="accent-indigo-600"
+            />
+            剔除黑名单与体检冲突
+          </label>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg font-semibold ml-auto cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              重置筛选
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 3A. 视图一：按「物理类全专业」横向查可录高校 */}
-      {viewMode === 'byMajor' && (
-        <div className="space-y-3">
-          {filteredMajorIndex.length === 0 && (
-            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
-              当前筛选条件下暂无匹配专业，可切换至“全部 12 学科门类”或调整查询分数。
+      {/* ==================== 3A. 视图一：按「稳/准/冲/偏高」分档分组的院校专业组 ==================== */}
+      {viewMode === 'bySchool' && (
+        <div className="space-y-4">
+          {groupedSchools.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+              当前条件下暂无匹配院校专业组，可点击上方「重置筛选」或调整查询分数。
             </div>
-          )}
+          ) : (
+            groupedSchools.map((section) => {
+              const meta = GROUP_VERDICT_META[section.verdict];
+              const limit = sectionLimits[section.verdict] ?? 10;
+              const visibleItems = section.items.slice(0, limit);
 
-          {filteredMajorIndex.slice(0, visibleLimit).map((entry) => (
-            <div
-              key={`${entry.discipline}-${entry.normalizedMajorName}`}
-              className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5 shadow-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                    {entry.discipline}
-                  </span>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    {entry.normalizedMajorName}
-                  </h3>
-                  <span className="text-xs text-slate-500">
-                    匹配 {entry.options.length} 所高校（其中{' '}
-                    <strong className="text-emerald-700">{entry.bothYearsSafeSchools}</strong>{' '}
-                    所 25+26 两年稳录该专业）
-                  </span>
-                </div>
-              </div>
+              return (
+                <section
+                  key={section.verdict}
+                  className={`bg-white rounded-2xl border ${meta.sectionBorder} overflow-hidden shadow-xs`}
+                >
+                  {/* 档次分组头 */}
+                  <div
+                    className={`${meta.sectionHeaderBg} px-4 py-3 border-b ${meta.sectionBorder} flex flex-wrap items-center justify-between gap-2`}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className={`w-2.5 h-2.5 rounded-full ${meta.dotCls}`} />
+                        <h3 className="text-sm font-extrabold text-slate-900">{meta.title}</h3>
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-white/90 text-slate-800 border border-slate-200 tabular-nums">
+                          共 {section.items.length} 个专业组
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 pl-4.5">{meta.subtitle}</p>
+                    </div>
+                  </div>
 
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                      <th className="py-2 px-3">院校与专业组</th>
-                      <th className="py-2 px-3">层次 / 城市 / 选科</th>
-                      <th className="py-2 px-3">2026 该专业参考线</th>
-                      <th className="py-2 px-3">2025 该专业参考线</th>
-                      <th className="py-2 px-3">历史可录判定</th>
-                      <th className="py-2 px-3">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {entry.options.map((opt) => {
-                      const mm = opt.majorMatch;
-                      const existingOrder = selectedGroupIds.get(opt.groupId);
+                  {/* 紧凑一览列表（点击行展开逐专业明细） */}
+                  <div className="divide-y divide-slate-100">
+                    {visibleItems.map((item) => {
+                      const { group, evaluation } = item;
+                      const expandKey = `school:${group.id}`;
+                      const isExpanded = expandedKeys.has(expandKey);
+                      const existingOrder = selectedGroupIds.get(group.id);
+
                       return (
-                        <tr
-                          key={`${opt.groupId}-${mm.major.majorCode}`}
-                          className={mm.isBlacklisted ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'}
-                        >
-                          <td className="py-2 px-3">
-                            <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
-                              <span>{opt.universityName}</span>
-                              <span className="text-indigo-700 font-semibold">{opt.groupCode}</span>
-                              {!opt.evaluation.group.isDemoData && (
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  ✓ 实录校准
+                        <div key={group.id} className="transition-colors hover:bg-slate-50/60">
+                          {/* 主摘要行 */}
+                          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                            <div
+                              onClick={() => toggleExpand(expandKey)}
+                              className="flex-1 min-w-[280px] cursor-pointer space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-extrabold text-slate-900">
+                                  {group.universityName}
                                 </span>
+                                <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
+                                  {group.groupCode}
+                                </span>
+                                <span className="text-xs text-slate-600 truncate max-w-[300px]">
+                                  {group.groupName}
+                                </span>
+                                {!group.isDemoData ? (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    ✓ 实录校准
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                                    预演参考
+                                  </span>
+                                )}
+                                {group.batchType !== '本科普通批' && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                    {group.batchType}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* 核心指标一行读完 */}
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
+                                <span className="font-semibold text-slate-700">
+                                  {group.universityTiers.slice(0, 2).join('/')} · {group.city}
+                                </span>
+                                <span>{group.subjectReq}</span>
+                                <span>
+                                  26线：
+                                  <strong className="text-slate-900">
+                                    {item.groupMinScore2026 ?? '-'}分/{item.groupMinRank2026?.toLocaleString() ?? '-'}名
+                                  </strong>
+                                  {item.rankMargin2026 !== null && (
+                                    <span
+                                      className={`ml-1 font-bold ${
+                                        item.admittedGroup2026 ? 'text-emerald-700' : 'text-rose-600'
+                                      }`}
+                                    >
+                                      ({item.admittedGroup2026 ? `+${item.rankMargin2026.toLocaleString()}名` : `差${Math.abs(item.rankMargin2026).toLocaleString()}名`})
+                                    </span>
+                                  )}
+                                </span>
+                                <span>
+                                  25线：
+                                  <strong className="text-slate-800">
+                                    {item.groupMinScore2025 ?? '-'}分/{item.groupMinRank2025?.toLocaleString() ?? '-'}名
+                                  </strong>
+                                </span>
+                                <span className="text-emerald-700 font-semibold">
+                                  可录 {item.admissibleMajorsCount}/{item.majorMatches.length} 专业
+                                </span>
+                                <span>纯净度 {evaluation.purityPct}%</span>
+                              </div>
+
+                              {/* 组内专业紧凑胶囊预览 */}
+                              {!isExpanded && (
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                  {item.majorMatches.slice(0, 5).map((mm) => (
+                                    <span
+                                      key={mm.major.majorCode}
+                                      className={`text-[11px] px-2 py-0.5 rounded border ${
+                                        mm.isBlacklisted
+                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                          : mm.verdict === '两年稳录该专业'
+                                            ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                                      }`}
+                                    >
+                                      {mm.major.name}
+                                    </span>
+                                  ))}
+                                  {item.majorMatches.length > 5 && (
+                                    <span className="text-[11px] text-slate-400">
+                                      +{item.majorMatches.length - 5} 个专业...
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 flex flex-wrap gap-1 mt-0.5">
-                              <span>{mm.major.name}</span>
-                              <span>· 计划 {mm.major.planCount}人</span>
-                              <span>· ¥{mm.major.tuition.toLocaleString()}/年</span>
-                              {opt.batchType !== '本科普通批' && (
-                                <span className="text-purple-700 font-semibold">
-                                  [{opt.batchType}]
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2 px-3 text-slate-600">
-                            <div>
-                              {opt.universityTiers.slice(0, 2).join('/')} · {opt.city}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {opt.subjectReq} · 保研 {opt.postgradRate}%
-                            </div>
-                          </td>
-                          <td className="py-2 px-3">
-                            {mm.rank2026 !== null ? (
-                              <>
-                                <span className="font-semibold text-slate-900">
-                                  {mm.score2026 ?? '-'}分
-                                </span>
-                                <span className="text-slate-500 ml-1">
-                                  ({mm.rank2026.toLocaleString()}名)
-                                </span>
-                                <span
-                                  className={`ml-1 font-bold ${
-                                    mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'
-                                  }`}
-                                >
-                                  {mm.admitted2026 ? '✓' : '✗'}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-slate-400">无 26 数据</span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3">
-                            {mm.rank2025 !== null ? (
-                              <>
-                                <span className="font-semibold text-slate-900">
-                                  {mm.score2025 ?? '-'}分
-                                </span>
-                                <span className="text-slate-500 ml-1">
-                                  ({mm.rank2025.toLocaleString()}名)
-                                </span>
-                                <span
-                                  className={`ml-1 font-bold ${
-                                    mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'
-                                  }`}
-                                >
-                                  {mm.admitted2025 ? '✓' : '✗'}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-slate-400">无 25 数据</span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span
-                                className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${MAJOR_VERDICT_BADGE[mm.verdict]}`}
-                              >
-                                {mm.verdict}
-                              </span>
-                              {mm.isBlacklisted && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">
-                                  黑名单
-                                </span>
-                              )}
-                              {(mm.hasMedicalConflict || mm.hasSingleSubjectConflict) && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white">
-                                  硬冲突
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2 px-3">
-                            {existingOrder ? (
-                              <span className="text-[11px] font-semibold text-emerald-700">
-                                第{existingOrder}志愿
-                              </span>
-                            ) : (
+
+                            {/* 右侧动作区 */}
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => onAddToPortfolio(opt.evaluation)}
-                                className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                                onClick={() => toggleExpand(expandKey)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 cursor-pointer"
                               >
-                                + 加入志愿表
+                                {isExpanded ? '收起专业' : `看 ${item.majorMatches.length} 专业明细`}
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                )}
                               </button>
-                            )}
-                          </td>
-                        </tr>
+                              {existingOrder ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  第{existingOrder}志愿
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => onAddToPortfolio(evaluation)}
+                                  className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
+                                >
+                                  <PlusCircle className="w-3.5 h-3.5" />
+                                  加入
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onInspectBrochure(evaluation)}
+                                title="进入章程排雷"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              >
+                                <FileSearch className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* 展开后的组内逐专业明细表 */}
+                          {isExpanded && (
+                            <div className="px-4 pb-3.5">
+                              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                                <table className="w-full text-xs text-left border-collapse">
+                                  <thead>
+                                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                                      <th className="py-2 px-3">具体专业（学科门类）</th>
+                                      <th className="py-2 px-3">27计划 / 学费</th>
+                                      <th className="py-2 px-3">2026 专业线</th>
+                                      <th className="py-2 px-3">2025 专业线</th>
+                                      <th className="py-2 px-3">可录判定</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                                    {item.majorMatches.map((mm) => (
+                                      <tr
+                                        key={mm.major.majorCode}
+                                        className={mm.isBlacklisted ? 'bg-rose-50/40' : ''}
+                                      >
+                                        <td className="py-2 px-3 font-semibold text-slate-900">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span>{mm.major.name}</span>
+                                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-normal">
+                                              {mm.discipline}
+                                            </span>
+                                            {mm.isPreferred && (
+                                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                                ★ 偏好
+                                              </span>
+                                            )}
+                                            {mm.isBlacklisted && (
+                                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">
+                                                ⚠ 黑名单
+                                              </span>
+                                            )}
+                                            {(mm.hasMedicalConflict || mm.hasSingleSubjectConflict) && (
+                                              <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white">
+                                                <AlertTriangle className="w-3 h-3" />
+                                                硬冲突
+                                              </span>
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="py-2 px-3 text-slate-600">
+                                          {mm.major.planCount}人 · ¥{mm.major.tuition.toLocaleString()}
+                                        </td>
+                                        <td className="py-2 px-3">
+                                          {mm.rank2026 !== null ? (
+                                            <>
+                                              <span className="font-semibold text-slate-900">{mm.score2026 ?? '-'}分</span>
+                                              <span className="text-slate-500 ml-1">({mm.rank2026.toLocaleString()}名)</span>
+                                              <span className={`ml-1 font-bold ${mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                                {mm.admitted2026 ? '✓' : '✗'}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <span className="text-slate-400">无</span>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-3">
+                                          {mm.rank2025 !== null ? (
+                                            <>
+                                              <span className="font-semibold text-slate-900">{mm.score2025 ?? '-'}分</span>
+                                              <span className="text-slate-500 ml-1">({mm.rank2025.toLocaleString()}名)</span>
+                                              <span className={`ml-1 font-bold ${mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                                {mm.admitted2025 ? '✓' : '✗'}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <span className="text-slate-400">无</span>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-3">
+                                          <span
+                                            className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded border ${MAJOR_VERDICT_BADGE[mm.verdict]}`}
+                                          >
+                                            {mm.verdict}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ))}
-          {filteredMajorIndex.length > visibleLimit && (
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setVisibleLimit((v) => v + 24)}
-                className="px-4 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-700 text-xs font-semibold hover:bg-indigo-50 cursor-pointer"
-              >
-                展开更多专业（已显示 {visibleLimit} / {filteredMajorIndex.length} 类）
-              </button>
-              <button
-                type="button"
-                onClick={() => setVisibleLimit(filteredMajorIndex.length)}
-                className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-200/60 cursor-pointer"
-              >
-                显示全部
-              </button>
-            </div>
+                  </div>
+
+                  {/* 本档位展开更多 */}
+                  {section.items.length > limit && (
+                    <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionLimits((prev) => ({
+                            ...prev,
+                            [section.verdict]: (prev[section.verdict] ?? 10) + 15,
+                          }))
+                        }
+                        className="font-semibold text-indigo-700 hover:underline cursor-pointer"
+                      >
+                        展开更多本档院校（已显示 {limit} / {section.items.length} 组）
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionLimits((prev) => ({
+                            ...prev,
+                            [section.verdict]: section.items.length,
+                          }))
+                        }
+                        className="text-slate-600 hover:text-slate-900 cursor-pointer"
+                      >
+                        显示全部
+                      </button>
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
         </div>
       )}
 
-      {/* 3B. 视图二：按院校专业组查组内全部具体专业 */}
-      {viewMode === 'bySchool' && (
+      {/* ==================== 3B. 视图二：严格按「12 大学科门类」归类查具体专业 ==================== */}
+      {viewMode === 'byMajor' && (
         <div className="space-y-4">
-          {filteredSchoolMatches.length === 0 && (
-            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
-              当前分数与筛选条件下暂无匹配的院校专业组，可放宽学科门类或切换至“含历史偏高”查看。
+          {groupedMajorsByDiscipline.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+              当前筛选条件下暂无匹配专业，可点击「重置筛选」或放宽可录档次。
             </div>
-          )}
+          ) : (
+            groupedMajorsByDiscipline.map((discSection) => {
+              const limit = sectionLimits[discSection.discipline] ?? 8;
+              const visibleMajors = discSection.majors.slice(0, limit);
 
-          {filteredSchoolMatches.slice(0, visibleLimit).map((item) => {
-            const { group, evaluation } = item;
-            const existingOrder = selectedGroupIds.get(group.id);
-
-            return (
-              <div
-                key={group.id}
-                className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs hover:border-indigo-300 transition-colors"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${GROUP_VERDICT_BADGE[item.verdict]}`}
-                      >
-                        {item.verdict}
-                      </span>
-                      <h3 className="text-base font-extrabold text-slate-900">
-                        {group.universityName}
+              return (
+                <section
+                  key={discSection.discipline}
+                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs"
+                >
+                  {/* 学科门类分组头 */}
+                  <div className="bg-gradient-to-r from-slate-50 to-indigo-50/50 px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-indigo-600" />
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        {discSection.discipline}
                       </h3>
-                      <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
-                        {group.groupCode} · {group.groupName}
-                      </span>
-                      <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
-                        {group.subjectReq}
-                      </span>
-                      {group.batchType !== '本科普通批' && (
-                        <span className="text-xs px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-medium">
-                          {group.batchType}
-                        </span>
-                      )}
-                      {!group.isDemoData ? (
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          ✓ 25/26 实录投档校准
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
-                          预演参考线
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                      <span>{group.city}</span>
-                      <span>·</span>
-                      <span>{group.universityTiers.join(' / ')}</span>
-                      <span>·</span>
-                      <span>保研率 {group.postgradRate}%</span>
-                      <span>·</span>
-                      <span>纯净度 {evaluation.purityPct}%</span>
-                      <span>·</span>
-                      <span className="text-emerald-700 font-semibold">
-                        组内可录具体专业：{item.admissibleMajorsCount} / {item.majorMatches.length} 个
+                      <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 tabular-nums">
+                        {discSection.majors.length} 类专业 · {discSection.totalOptions} 个可录高校项
                       </span>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {existingOrder ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        已在第 {existingOrder} 志愿
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onAddToPortfolio(evaluation)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        加入志愿表
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onInspectBrochure(evaluation)}
-                      className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <FileSearch className="w-3.5 h-3.5" />
-                      章程排雷
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2026 & 2025 专业组最低线对比 */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-                  <div
-                    className={`rounded-lg border px-3 py-2 flex items-center justify-between ${
-                      item.admittedGroup2026
-                        ? 'bg-emerald-50/60 border-emerald-200'
-                        : 'bg-rose-50/50 border-rose-200'
-                    }`}
-                  >
-                    <div>
-                      <span className="font-bold text-slate-800">2026 专业组最低线：</span>
-                      <span className="font-semibold text-slate-900">
-                        {item.groupMinScore2026 ?? '-'} 分 /{' '}
-                        {item.groupMinRank2026?.toLocaleString() ?? '-'} 名
-                      </span>
-                    </div>
-                    <span
-                      className={`font-bold ${
-                        item.admittedGroup2026 ? 'text-emerald-700' : 'text-rose-700'
-                      }`}
-                    >
-                      {item.rankMargin2026 !== null
-                        ? item.admittedGroup2026
-                          ? `过线 +${item.rankMargin2026.toLocaleString()}名 (${(item.scoreMargin2026 ?? 0) >= 0 ? '+' : ''}${item.scoreMargin2026}分)`
-                          : `差 ${Math.abs(item.rankMargin2026).toLocaleString()}名 (${item.scoreMargin2026}分)`
-                        : '无 26 数据'}
+                    <span className="text-[11px] text-slate-500">
+                      点击任意专业行展开全部可录院校横向对比表
                     </span>
                   </div>
 
-                  <div
-                    className={`rounded-lg border px-3 py-2 flex items-center justify-between ${
-                      item.admittedGroup2025
-                        ? 'bg-emerald-50/60 border-emerald-200'
-                        : 'bg-rose-50/50 border-rose-200'
-                    }`}
-                  >
-                    <div>
-                      <span className="font-bold text-slate-800">2025 专业组最低线：</span>
-                      <span className="font-semibold text-slate-900">
-                        {item.groupMinScore2025 ?? '-'} 分 /{' '}
-                        {item.groupMinRank2025?.toLocaleString() ?? '-'} 名
-                      </span>
-                    </div>
-                    <span
-                      className={`font-bold ${
-                        item.admittedGroup2025 ? 'text-emerald-700' : 'text-rose-700'
-                      }`}
-                    >
-                      {item.rankMargin2025 !== null
-                        ? item.admittedGroup2025
-                          ? `过线 +${item.rankMargin2025.toLocaleString()}名 (${(item.scoreMargin2025 ?? 0) >= 0 ? '+' : ''}${item.scoreMargin2025}分)`
-                          : `差 ${Math.abs(item.rankMargin2025).toLocaleString()}名 (${item.scoreMargin2025}分)`
-                        : '无 25 数据'}
-                    </span>
-                  </div>
-                </div>
+                  {/* 该学科门类下的具体专业折叠行 */}
+                  <div className="divide-y divide-slate-100">
+                    {visibleMajors.map((entry) => {
+                      const expandKey = `major:${discSection.discipline}:${entry.normalizedMajorName}`;
+                      const isExpanded = expandedKeys.has(expandKey);
+                      const topSampleSchools = entry.options.slice(0, 4);
 
-                {/* 组内逐专业明细 */}
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
-                  <table className="w-full text-xs text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <th className="py-2 px-3">具体专业名称（所属门类）</th>
-                        <th className="py-2 px-3">2027计划 / 学费</th>
-                        <th className="py-2 px-3">2026 专业参考线</th>
-                        <th className="py-2 px-3">2025 专业参考线</th>
-                        <th className="py-2 px-3">该分数历史可录判定</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {item.majorMatches.map((mm) => (
-                        <tr
-                          key={mm.major.majorCode}
-                          className={mm.isBlacklisted ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'}
-                        >
-                          <td className="py-2 px-3 font-semibold text-slate-900">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span>{mm.major.name}</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-normal">
-                                {mm.discipline}
+                      return (
+                        <div key={expandKey} className="transition-colors hover:bg-slate-50/60">
+                          <div
+                            onClick={() => toggleExpand(expandKey)}
+                            className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 cursor-pointer"
+                          >
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="text-sm font-extrabold text-slate-900">
+                                {entry.normalizedMajorName}
                               </span>
-                              {mm.isPreferred && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                                  ★ 偏好
-                                </span>
-                              )}
-                              {mm.isBlacklisted && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">
-                                  ⚠ 黑名单
-                                </span>
-                              )}
-                              {(mm.hasMedicalConflict || mm.hasSingleSubjectConflict) && (
-                                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white">
-                                  <AlertTriangle className="w-3 h-3" />
-                                  硬条件冲突
-                                </span>
+                              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+                                两年稳录 {entry.bothYearsSafeSchools} 所
+                              </span>
+                              <span className="text-xs text-slate-500 tabular-nums">
+                                匹配共 {entry.options.length} 校
+                              </span>
+                              {!isExpanded && (
+                                <div className="hidden md:flex items-center gap-1 ml-1">
+                                  {topSampleSchools.map((s) => (
+                                    <span
+                                      key={`${s.groupId}-${s.majorMatch.major.majorCode}`}
+                                      className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700"
+                                    >
+                                      {s.universityName}
+                                    </span>
+                                  ))}
+                                  {entry.options.length > 4 && (
+                                    <span className="text-[11px] text-slate-400">
+                                      +{entry.options.length - 4}...
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          </td>
-                          <td className="py-2 px-3 text-slate-600">
-                            {mm.major.planCount}人 · ¥{mm.major.tuition.toLocaleString()}/年
-                          </td>
-                          <td className="py-2 px-3">
-                            {mm.rank2026 !== null ? (
-                              <>
-                                <span className="font-medium text-slate-800">
-                                  {mm.score2026 ?? '-'}分
-                                </span>
-                                <span className="text-slate-500 ml-1">
-                                  ({mm.rank2026.toLocaleString()}名)
-                                </span>
-                                <span
-                                  className={`ml-1.5 text-[11px] font-semibold ${
-                                    mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'
-                                  }`}
-                                >
-                                  {mm.admitted2026 ? '✓' : '✗'}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-slate-400">无 26 数据</span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3">
-                            {mm.rank2025 !== null ? (
-                              <>
-                                <span className="font-medium text-slate-800">
-                                  {mm.score2025 ?? '-'}分
-                                </span>
-                                <span className="text-slate-500 ml-1">
-                                  ({mm.rank2025.toLocaleString()}名)
-                                </span>
-                                <span
-                                  className={`ml-1.5 text-[11px] font-semibold ${
-                                    mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'
-                                  }`}
-                                >
-                                  {mm.admitted2025 ? '✓' : '✗'}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-slate-400">无 25 数据</span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3">
-                            <span
-                              className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded border ${MAJOR_VERDICT_BADGE[mm.verdict]}`}
-                            >
-                              {mm.verdict}
+
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700">
+                              {isExpanded ? '收起院校表' : `对比 ${entry.options.length} 所高校`}
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4" />
+                              )}
                             </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            );
-          })}
-          {filteredSchoolMatches.length > visibleLimit && (
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setVisibleLimit((v) => v + 24)}
-                className="px-4 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-700 text-xs font-semibold hover:bg-indigo-50 cursor-pointer"
-              >
-                展开更多院校专业组（已显示 {visibleLimit} / {filteredSchoolMatches.length} 组）
-              </button>
-              <button
-                type="button"
-                onClick={() => setVisibleLimit(filteredSchoolMatches.length)}
-                className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-200/60 cursor-pointer"
-              >
-                显示全部
-              </button>
-            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="px-4 pb-3.5">
+                              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                                <table className="w-full text-xs text-left border-collapse">
+                                  <thead>
+                                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                                      <th className="py-2 px-3">院校与专业组</th>
+                                      <th className="py-2 px-3">层次 / 城市 / 选科</th>
+                                      <th className="py-2 px-3">2026 专业线</th>
+                                      <th className="py-2 px-3">2025 专业线</th>
+                                      <th className="py-2 px-3">历史可录判定</th>
+                                      <th className="py-2 px-3">操作</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                                    {entry.options.map((opt) => {
+                                      const mm = opt.majorMatch;
+                                      const existingOrder = selectedGroupIds.get(opt.groupId);
+                                      return (
+                                        <tr
+                                          key={`${opt.groupId}-${mm.major.majorCode}`}
+                                          className={mm.isBlacklisted ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'}
+                                        >
+                                          <td className="py-2 px-3">
+                                            <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                                              <span>{opt.universityName}</span>
+                                              <span className="text-indigo-700 font-semibold">{opt.groupCode}</span>
+                                              {!opt.evaluation.group.isDemoData && (
+                                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                  ✓ 实录
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="text-[11px] text-slate-500">
+                                              {mm.major.name} · {mm.major.planCount}人 · ¥{mm.major.tuition.toLocaleString()}/年
+                                            </div>
+                                          </td>
+                                          <td className="py-2 px-3 text-slate-600">
+                                            <div>
+                                              {opt.universityTiers.slice(0, 2).join('/')} · {opt.city}
+                                            </div>
+                                            <div className="text-[11px] text-slate-500">
+                                              {opt.subjectReq} · 保研 {opt.postgradRate}%
+                                            </div>
+                                          </td>
+                                          <td className="py-2 px-3">
+                                            {mm.rank2026 !== null ? (
+                                              <>
+                                                <span className="font-semibold text-slate-900">{mm.score2026 ?? '-'}分</span>
+                                                <span className="text-slate-500 ml-1">({mm.rank2026.toLocaleString()}名)</span>
+                                                <span className={`ml-1 font-bold ${mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                                  {mm.admitted2026 ? '✓' : '✗'}
+                                                </span>
+                                              </>
+                                            ) : (
+                                              <span className="text-slate-400">无</span>
+                                            )}
+                                          </td>
+                                          <td className="py-2 px-3">
+                                            {mm.rank2025 !== null ? (
+                                              <>
+                                                <span className="font-semibold text-slate-900">{mm.score2025 ?? '-'}分</span>
+                                                <span className="text-slate-500 ml-1">({mm.rank2025.toLocaleString()}名)</span>
+                                                <span className={`ml-1 font-bold ${mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                                  {mm.admitted2025 ? '✓' : '✗'}
+                                                </span>
+                                              </>
+                                            ) : (
+                                              <span className="text-slate-400">无</span>
+                                            )}
+                                          </td>
+                                          <td className="py-2 px-3">
+                                            <span
+                                              className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${MAJOR_VERDICT_BADGE[mm.verdict]}`}
+                                            >
+                                              {mm.verdict}
+                                            </span>
+                                          </td>
+                                          <td className="py-2 px-3">
+                                            {existingOrder ? (
+                                              <span className="text-[11px] font-semibold text-emerald-700">
+                                                第{existingOrder}志愿
+                                              </span>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                onClick={() => onAddToPortfolio(opt.evaluation)}
+                                                className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                                              >
+                                                + 加入志愿
+                                              </button>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {discSection.majors.length > limit && (
+                    <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionLimits((prev) => ({
+                            ...prev,
+                            [discSection.discipline]: (prev[discSection.discipline] ?? 8) + 12,
+                          }))
+                        }
+                        className="font-semibold text-indigo-700 hover:underline cursor-pointer"
+                      >
+                        展开更多「{discSection.discipline}」专业（已显示 {limit} / {discSection.majors.length} 类）
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionLimits((prev) => ({
+                            ...prev,
+                            [discSection.discipline]: discSection.majors.length,
+                          }))
+                        }
+                        className="text-slate-600 hover:text-slate-900 cursor-pointer"
+                      >
+                        显示全部
+                      </button>
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
         </div>
       )}
