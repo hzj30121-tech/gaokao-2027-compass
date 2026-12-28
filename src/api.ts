@@ -113,5 +113,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ csvText, mode }),
     }),
+  quickAddMajorGroup: (body: {
+    province: ProvinceCode;
+    batchType?: string;
+    universityName: string;
+    universityCode?: string;
+    universityTiers?: string[];
+    city?: string;
+    postgradRate?: number;
+    groupCode: string;
+    groupName?: string;
+    subjectReq: string;
+    planCount2027: number;
+    minScore2026?: number;
+    minRank2026?: number;
+    minScore2025?: number;
+    minRank2025?: number;
+    tuition?: number;
+    majorsText: string;
+  }) =>
+    requestJson<MajorGroup>('/api/major-groups/quick-add', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   resetDemo: () => requestJson<{ ok: boolean }>('/api/reset-demo', { method: 'POST' }),
 };

@@ -10,14 +10,17 @@ import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { PROVINCE_RULES } from '../shared/provinceRules';
 import { evaluateMajorGroup, generateRecommendedSlots } from '../shared/purityAndFilter';
 import { generateEliteStrategySlots } from '../shared/rankBandStrategy';
-import { scoreToRank } from '../shared/rankConverter';
+import { rankToScore, scoreToRank } from '../shared/rankConverter';
 import type {
+  BatchType,
   CandidateProfile,
   EliteStrategyPreset,
   LlmSettings,
+  MajorGroup,
   PortfolioPlan,
   PortfolioSlot,
   ProvinceCode,
+  SubjectRequirement,
 } from '../shared/types';
 import { runBrochureDueDiligence } from './brochureDueDiligence';
 import {
@@ -484,6 +487,149 @@ app.post('/api/import/major-details', (req, res) => {
     draft.dataNotice = `已于 ${new Date().toLocaleDateString('zh-CN')} 成功导入 ${validation.acceptedRows.length} 个院校专业组的逐专业 25/26 历史实录明细（共 ${validation.totalRows} 条专业记录）。`;
   });
   res.json(validation);
+});
+
+app.post('/api/major-groups/quick-add', (req, res) => {
+  const body = req.body as {
+    province: ProvinceCode;
+    batchType?: BatchType;
+    universityName: string;
+    universityCode?: string;
+    universityTiers?: string[];
+    city?: string;
+    postgradRate?: number;
+    groupCode: string;
+    groupName?: string;
+    subjectReq: SubjectRequirement;
+    planCount2027: number;
+    minScore2026?: number;
+    minRank2026?: number;
+    minScore2025?: number;
+    minRank2025?: number;
+    tuition?: number;
+    majorsText: string;
+  };
+
+  const province: ProvinceCode = body.province === 'HN' ? 'HN' : 'SN';
+  const universityName = (body.universityName || '').trim();
+  const groupCode = (body.groupCode || '').trim();
+  const majorsList = (body.majorsText || '')
+    .split(/[|;；、,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (!universityName || !groupCode || majorsList.length === 0) {
+    res.status(400).json({ error: '高校名称、专业组代号与至少 1 个专业名称不能为空' });
+    return;
+  }
+
+  const state = store.getState();
+  const rank26 =
+    body.minRank2026 && body.minRank2026 > 0
+      ? Math.round(body.minRank2026)
+      : body.minScore2026 && body.minScore2026 >= 350
+        ? scoreToRank(body.minScore2026, province, state.rankBands, 2026)
+        : null;
+  const score26 =
+    body.minScore2026 && body.minScore2026 >= 350
+      ? body.minScore2026
+      : rank26
+        ? Math.round(rankToScore(rank26, province, state.rankBands, 2026))
+        : null;
+
+  if (!rank26 || !score26) {
+    res.status(400).json({ error: '请至少填写 2026 最低投档分或 2026 最低位次之一' });
+    return;
+  }
+
+  const rank25 =
+    body.minRank2025 && body.minRank2025 > 0
+      ? Math.round(body.minRank2025)
+      : body.minScore2025 && body.minScore2025 >= 350
+        ? scoreToRank(body.minScore2025, province, state.rankBands, 2025)
+        : null;
+  const score25 =
+    body.minScore2025 && body.minScore2025 >= 350
+      ? body.minScore2025
+      : rank25
+        ? Math.round(rankToScore(rank25, province, state.rankBands, 2025))
+        : null;
+
+  const totalPlan = Math.max(majorsList.length, Math.round(Number(body.planCount2027) || 20));
+  const basePerMajor = Math.floor(totalPlan / majorsList.length);
+  const remainder = totalPlan - basePerMajor * majorsList.length;
+  const tuition = Number.isFinite(Number(body.tuition)) ? Number(body.tuition) : 5500;
+  const uniCode = (body.universityCode || `${Date.now().toString().slice(-5)}`).trim();
+  const groupId = `${province}-${uniCode}-${groupCode}`;
+
+  const history: MajorGroup['history'] = [
+    {
+      year: 2026,
+      minScore: score26,
+      minRank: rank26,
+      planCount: totalPlan,
+      majors: majorsList,
+      subjectReq: body.subjectReq,
+    },
+  ];
+  if (rank25 && score25) {
+    history.push({
+      year: 2025,
+      minScore: score25,
+      minRank: rank25,
+      planCount: totalPlan,
+      majors: majorsList,
+      subjectReq: body.subjectReq,
+    });
+  }
+
+  const newGroup: MajorGroup = {
+    id: groupId,
+    province,
+    batchType: body.batchType || '本科普通批',
+    universityCode: uniCode,
+    universityName,
+    universityTiers:
+      body.universityTiers && body.universityTiers.length > 0
+        ? body.universityTiers
+        : ['用户补录院校'],
+    city: (body.city || '待补充').trim(),
+    provinceLocation: '',
+    cityTier: '省会/二线',
+    postgradRate: Number.isFinite(Number(body.postgradRate)) ? Number(body.postgradRate) : 12,
+    disciplineGrade: 'B+',
+    groupCode,
+    groupName: (body.groupName || `${universityName}${groupCode}`).trim(),
+    subjectReq: body.subjectReq,
+    currentYear: 2027,
+    currentPlanCount: totalPlan,
+    majors: majorsList.map((name, idx) => ({
+      majorCode: `${groupCode}-Q${idx + 1}`,
+      name,
+      category: '用户补录专业',
+      planCount: basePerMajor + (idx < remainder ? 1 : 0),
+      tuition,
+      studyYears: /临床|口腔|建筑|城乡规划|动物医学/.test(name) ? 5 : 4,
+      lastYearMinRank: rank26,
+      lastYearMinScore: score26,
+      history2026Rank: rank26,
+      history2026Score: score26,
+      history2025Rank: rank25 ?? undefined,
+      history2025Score: score25 ?? undefined,
+      employmentScore: 84,
+      postgradFriendly: 82,
+      tags: ['单校补录'],
+    })),
+    history,
+    isDemoData: false,
+  };
+
+  store.updateState((draft) => {
+    draft.majorGroups = draft.majorGroups.filter((g) => g.id !== newGroup.id);
+    draft.majorGroups.push(newGroup);
+  });
+
+  res.status(201).json(newGroup);
 });
 
 app.post('/api/reset-demo', (_req, res) => {

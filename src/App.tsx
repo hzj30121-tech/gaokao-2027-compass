@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   ArrowRightLeft,
+  Building2,
   Target,
   Compass,
   Layers,
@@ -25,6 +26,7 @@ import type {
 import { api, type BootstrapPayload } from './api';
 import { CandidateHeader } from './components/CandidateHeader';
 import { ScoreLookupTab } from './components/ScoreLookupTab';
+import { UniversityLookupTab } from './components/UniversityLookupTab';
 import { TimelineRoadmapTab } from './components/TimelineRoadmapTab';
 import { EliteStrategyTab } from './components/EliteStrategyTab';
 import { FilterExploreTab } from './components/FilterExploreTab';
@@ -35,6 +37,7 @@ import { DataImportCompareTab } from './components/DataImportCompareTab';
 
 type TabKey =
   | 'lookup'
+  | 'university'
   | 'timeline'
   | 'strategy'
   | 'sandbox'
@@ -284,6 +287,13 @@ export function App() {
       badgeTone: 'bg-emerald-100 text-emerald-700',
     },
     {
+      key: 'university',
+      label: '目标院校招生全景',
+      icon: <Building2 className="w-4 h-4" />,
+      badge: '按校查',
+      badgeTone: 'bg-indigo-100 text-indigo-700',
+    },
+    {
       key: 'timeline',
       label: '1–6月作战时间轴',
       icon: <CalendarClock className="w-4 h-4" />,
@@ -388,6 +398,26 @@ export function App() {
               setBrochureTargetGroup(ev.group);
               setActiveTab('brochure');
             }}
+          />
+        )}
+
+        {activeTab === 'university' && (
+          <UniversityLookupTab
+            candidate={activeCandidate}
+            rule={rule}
+            majorGroups={data.majorGroups}
+            rankBands={data.rankBands}
+            selectedGroupIds={selectedGroupIds}
+            onAddToPortfolio={handleAddToPortfolio}
+            onInspectBrochure={(ev) => {
+              setBrochureTargetGroup(ev.group);
+              setActiveTab('brochure');
+            }}
+            onInspectDiff={(groupId) => {
+              setHighlightDiffGroupId(groupId);
+              setActiveTab('diff');
+            }}
+            onDataChanged={loadBootstrap}
           />
         )}
 

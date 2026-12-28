@@ -25,6 +25,10 @@ import {
 import { lookupHistoricalAdmissionsByScore } from '../shared/scoreLookup';
 import { BATCH_LOCK_CHAIN, filterTimeline } from '../shared/timeline2027';
 import {
+  listUniversitiesInProvince,
+  queryUniversityProfiles,
+} from '../shared/universityLookup';
+import {
   runDeterministicBrochureAudit,
   verifyQuoteInSource,
 } from '../server/brochureDueDiligence';
@@ -351,6 +355,30 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(classifyMajorDiscipline('地质学', '地质学类')).toBe('理学（数理化生统计）');
     expect(classifyMajorDiscipline('地质工程', '地质类')).toBe('工学·土建化材与生医');
     expect(classifyMajorDiscipline('船舶与海洋工程', '海洋工程类')).toBe('工学·机械航空与交通');
+  });
+
+  it('按目标院校全景查询维度：搜“华电/华北电力大学”同步命中北京校部4组与保定校区2组及三档模考匹配', () => {
+    const dirSN = listUniversitiesInProvince('SN', seed.majorGroups, seed.rankBands);
+    expect(dirSN.length).toBeGreaterThanOrEqual(35);
+
+    const byAlias = queryUniversityProfiles({
+      query: '华电',
+      province: 'SN',
+      groups: seed.majorGroups,
+      rankBands: seed.rankBands,
+      candidate: snCand,
+    });
+    expect(byAlias.length).toBe(2);
+    const bj = byAlias.find((p) => p.universityName.includes('北京'))!;
+    const bd = byAlias.find((p) => p.universityName.includes('保定'))!;
+    expect(bj.groupCount).toBe(4);
+    expect(bd.groupCount).toBe(2);
+    expect(bj.scoreSpan2026).toEqual([607, 647]);
+    // 陕西正常档 633 分应能稳录或过线华电北京电气信息组(631分)与双碳能源组(622分)
+    const eeGroup = bj.groups.find((g) => g.group.groupCode === '电气信息组')!;
+    expect(eeGroup.minScore2026).toBe(631);
+    const normalFit = eeGroup.scenarioFits.find((f) => f.scenario === 'normal')!;
+    expect(normalFit.status === '稳录' || normalFit.status === '可冲/压线').toBe(true);
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {
