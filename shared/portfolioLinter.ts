@@ -1,4 +1,4 @@
-import { PROVINCE_RULES } from './provinceRules';
+import { PROVINCE_RULES, type ProvinceRuleConfig } from './provinceRules';
 import type {
   BrochureAuditReport,
   CandidateProfile,
@@ -19,9 +19,10 @@ export function lintPortfolio(
   candidate: CandidateProfile,
   simResult: MonteCarloResult,
   brochureReports?: Record<string, BrochureAuditReport>,
+  provinceRuleOverride?: ProvinceRuleConfig,
 ): LintIssue[] {
   const issues: LintIssue[] = [];
-  const rule = PROVINCE_RULES[candidate.province];
+  const rule = provinceRuleOverride ?? PROVINCE_RULES[candidate.province];
   const ordered = [...slots].sort((a, b) => a.order - b.order);
 
   if (ordered.length === 0) {
@@ -102,6 +103,19 @@ export function lintPortfolio(
       });
     }
     seenIds.add(slot.groupId);
+
+    if (slot.majorOrder.length > rule.maxMajorsPerGroup) {
+      issues.push({
+        id: `major-limit-${slot.order}`,
+        code: 'EXCEED_MAJOR_LIMIT',
+        severity: 'error',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿组内专业数超限（${slot.majorOrder.length}/${rule.maxMajorsPerGroup}）`,
+        detail: `${rule.name}规定每个院校专业组最多填报 ${rule.maxMajorsPerGroup} 个专业志愿。`,
+        suggestion: `请精简组内专业志愿至 ${rule.maxMajorsPerGroup} 个以内。`,
+      });
+    }
 
     if (!ev.eligibleBySubjects) {
       issues.push({

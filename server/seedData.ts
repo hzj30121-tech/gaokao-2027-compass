@@ -9,6 +9,7 @@ import type {
   ProvinceCode,
   RankBandEntry,
 } from '../shared/types';
+import { buildDefaultPolicySources } from './policyWatcher';
 import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalog';
 import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
 import { buildHunanRealCalibratedGroups } from './seedHunanGroups';
@@ -1759,15 +1760,18 @@ export function createInitialSeedState(): WorkspaceState {
   }
 
   return {
-    version: 8,
+    version: 9,
     dataNotice:
-      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】在陕/湘的 25/26 档案，并重点按真实公布投档线校准【陕西华电4组 & 湖南中南/湖大/国防科大/电子科大/西电/华电/重大多专业组】；2027 年 6 月可在「数据中心」一键导入当年官方 CSV 替换为终版。',
+      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】在陕/湘的 25/26 档案，重点按真实公布投档线校准【陕西华电4组 & 湖南7校20组】，并内置「2027政策雷达与 Staging 签核审批台」防范政策变动与误覆盖。',
     rankBands,
     majorGroups,
     candidates,
     plans,
     brochureReports: {},
     completedMilestones: [],
+    provinceRulesOverrides: {},
+    policySources: buildDefaultPolicySources(),
+    pendingUpdates: [],
     llmSettings: {
       enabled: false,
       baseUrl: process.env.LLM_BASE_URL || 'https://api.openai.com/v1',

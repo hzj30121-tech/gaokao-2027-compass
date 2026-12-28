@@ -9,6 +9,7 @@ import {
   GitCompareArrows,
   FileSearch,
   Database,
+  Radar,
   Loader2,
 } from 'lucide-react';
 import { lintPortfolio } from '@shared/portfolioLinter';
@@ -33,6 +34,7 @@ import { FilterExploreTab } from './components/FilterExploreTab';
 import { PortfolioSandboxTab } from './components/PortfolioSandboxTab';
 import { GroupDiffAuditTab } from './components/GroupDiffAuditTab';
 import { BrochureAgentTab } from './components/BrochureAgentTab';
+import { PolicyRadarTab } from './components/PolicyRadarTab';
 import { DataImportCompareTab } from './components/DataImportCompareTab';
 
 type TabKey =
@@ -44,6 +46,7 @@ type TabKey =
   | 'explore'
   | 'diff'
   | 'brochure'
+  | 'policy'
   | 'data';
 
 export function App() {
@@ -130,6 +133,7 @@ export function App() {
       activeCandidate,
       simulation,
       data.brochureReports,
+      data.provinceRules[activeCandidate.province],
     );
   }, [activeCandidate, activePlan, evaluationMap, simulation, data]);
 
@@ -271,6 +275,7 @@ export function App() {
   const diffAlertCount = evaluations.filter((e) => e.diffReport.hasStructuralShift).length;
   const totalMilestones = filterTimeline(activeCandidate.province, '全部').length;
   const doneMilestones = data.completedMilestones.length;
+  const pendingPolicyCount = (data.pendingUpdates ?? []).filter((u) => u.status === 'pending').length;
 
   const tabs: Array<{
     key: TabKey;
@@ -335,6 +340,16 @@ export function App() {
       icon: <FileSearch className="w-4 h-4" />,
       badge: Object.keys(data.brochureReports).length || undefined,
       badgeTone: 'bg-indigo-100 text-indigo-700',
+    },
+    {
+      key: 'policy',
+      label: '2027政策雷达',
+      icon: <Radar className="w-4 h-4" />,
+      badge: pendingPolicyCount > 0 ? `${pendingPolicyCount} 待签核` : '方案B',
+      badgeTone:
+        pendingPolicyCount > 0
+          ? 'bg-amber-100 text-amber-800'
+          : 'bg-emerald-100 text-emerald-700',
     },
     {
       key: 'data',
@@ -504,6 +519,17 @@ export function App() {
                   : prev,
               )
             }
+          />
+        )}
+
+        {activeTab === 'policy' && (
+          <PolicyRadarTab
+            province={activeCandidate.province}
+            provinceRules={data.provinceRules}
+            policySources={data.policySources ?? []}
+            pendingUpdates={data.pendingUpdates ?? []}
+            majorGroups={data.majorGroups}
+            onDataChanged={loadBootstrap}
           />
         )}
 

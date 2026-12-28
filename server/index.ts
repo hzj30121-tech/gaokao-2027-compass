@@ -7,7 +7,7 @@ import {
 } from '../shared/dataValidator';
 import { lintPortfolio } from '../shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
-import { PROVINCE_RULES } from '../shared/provinceRules';
+import { resolveProvinceRules } from '../shared/provinceRules';
 import { evaluateMajorGroup, generateRecommendedSlots } from '../shared/purityAndFilter';
 import { generateEliteStrategySlots } from '../shared/rankBandStrategy';
 import { rankToScore, scoreToRank } from '../shared/rankConverter';
@@ -29,6 +29,15 @@ import {
   parseDelimitedTable,
   RANK_BAND_CSV_TEMPLATE,
 } from './csvImporter';
+import {
+  approvePendingUpdate,
+  probePolicySource,
+  rejectPendingUpdate,
+  rollbackPendingUpdate,
+  stageBrochureUpdate,
+  stageMajorGroupPatch,
+  stageProvinceRuleUpdate,
+} from './policyWatcher';
 import { LocalWorkspaceStore } from './store';
 
 const app = express();
@@ -46,7 +55,10 @@ app.get('/api/bootstrap', (_req, res) => {
   const state = store.getState();
   res.json({
     dataNotice: state.dataNotice,
-    provinceRules: PROVINCE_RULES,
+    provinceRules: resolveProvinceRules(state.provinceRulesOverrides),
+    provinceRulesOverrides: state.provinceRulesOverrides ?? {},
+    policySources: state.policySources ?? [],
+    pendingUpdates: state.pendingUpdates ?? [],
     rankBands: state.rankBands,
     majorGroups: state.majorGroups,
     candidates: state.candidates,
@@ -309,7 +321,15 @@ app.post('/api/simulate', (req, res) => {
     cand,
     Math.min(10000, Math.max(500, iterations || 4000)),
   );
-  const lintIssues = lintPortfolio(slots, evalMap, cand, simulation, state.brochureReports);
+  const activeRule = resolveProvinceRules(state.provinceRulesOverrides)[cand.province];
+  const lintIssues = lintPortfolio(
+    slots,
+    evalMap,
+    cand,
+    simulation,
+    state.brochureReports,
+    activeRule,
+  );
   res.json({ simulation, lintIssues });
 });
 
@@ -630,6 +650,176 @@ app.post('/api/major-groups/quick-add', (req, res) => {
   });
 
   res.status(201).json(newGroup);
+});
+
+// ==================== 方案 B：2027 政策信源雷达 + Staging 审批回滚 API ====================
+
+app.post('/api/policy/sources', (req, res) => {
+  const body = req.body as {
+    name?: string;
+    province?: ProvinceCode | 'ALL';
+    kind?: 'province_policy' | 'rank_band_notice' | 'brochure_2027' | 'admission_plan_2027';
+    url?: string;
+    expectedWindow?: string;
+    targetUniversityName?: string;
+  };
+  const name = (body.name || '').trim();
+  const url = (body.url || '').trim();
+  if (!name || !/^https?:\/\//i.test(url)) {
+    res.status(400).json({ error: '信源名称与合法的 http(s) 官方网址不能为空' });
+    return;
+  }
+  const created = {
+    id: `src-custom-${Date.now()}`,
+    name,
+    province: body.province === 'SN' || body.province === 'HN' ? body.province : ('ALL' as const),
+    kind: body.kind ?? ('brochure_2027' as const),
+    url,
+    expectedWindow: (body.expectedWindow || '2027 年 4–6 月官方发布窗口').trim(),
+    checkFrequency: 'weekly' as const,
+    enabled: true,
+    lastStatus: 'idle' as const,
+    targetUniversityName: body.targetUniversityName?.trim() || undefined,
+  };
+  store.updateState((draft) => {
+    draft.policySources.push(created);
+  });
+  res.status(201).json(created);
+});
+
+app.put('/api/policy/sources/:id/toggle', (req, res) => {
+  const { id } = req.params;
+  let found = false;
+  const next = store.updateState((draft) => {
+    const src = draft.policySources.find((s) => s.id === id);
+    if (src) {
+      src.enabled = !src.enabled;
+      found = true;
+    }
+  });
+  if (!found) {
+    res.status(404).json({ error: '未找到信源' });
+    return;
+  }
+  res.json({ policySources: next.policySources });
+});
+
+app.post('/api/policy/check', async (req, res) => {
+  const { sourceId } = (req.body || {}) as { sourceId?: string };
+  const state = store.getState();
+  const targets = sourceId
+    ? state.policySources.filter((s) => s.id === sourceId)
+    : state.policySources.filter((s) => s.enabled);
+
+  if (targets.length === 0) {
+    res.status(400).json({ error: '没有可巡检的已启用官方信源' });
+    return;
+  }
+
+  let changedCount = 0;
+  let manualRequiredCount = 0;
+
+  for (const src of targets) {
+    const { updatedSource, stagedUpdate } = await probePolicySource(src, store.getState());
+    if (updatedSource.lastStatus === 'changed') changedCount++;
+    if (updatedSource.lastStatus === 'manual_required') manualRequiredCount++;
+    store.updateState((draft) => {
+      const idx = draft.policySources.findIndex((s) => s.id === src.id);
+      if (idx !== -1) draft.policySources[idx] = updatedSource;
+      if (stagedUpdate) {
+        draft.pendingUpdates.unshift(stagedUpdate);
+      }
+    });
+  }
+
+  const finalState = store.getState();
+  res.json({
+    checkedCount: targets.length,
+    changedCount,
+    manualRequiredCount,
+    policySources: finalState.policySources,
+    pendingUpdates: finalState.pendingUpdates,
+  });
+});
+
+app.post('/api/policy/stage/province-rule', (req, res) => {
+  const result = stageProvinceRuleUpdate(store.getState(), req.body);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  store.updateState((draft) => {
+    draft.pendingUpdates.unshift(result.update);
+  });
+  res.status(201).json(result.update);
+});
+
+app.post('/api/policy/stage/brochure', (req, res) => {
+  const result = stageBrochureUpdate(store.getState(), req.body);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  store.updateState((draft) => {
+    draft.pendingUpdates.unshift(result.update);
+  });
+  res.status(201).json(result.update);
+});
+
+app.post('/api/policy/stage/major-group', (req, res) => {
+  const result = stageMajorGroupPatch(store.getState(), req.body);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  store.updateState((draft) => {
+    draft.pendingUpdates.unshift(result.update);
+  });
+  res.status(201).json(result.update);
+});
+
+app.post('/api/policy/updates/:id/approve', (req, res) => {
+  const { id } = req.params;
+  const { reviewNote } = (req.body || {}) as { reviewNote?: string };
+  let outcome: ReturnType<typeof approvePendingUpdate> | null = null;
+  store.updateState((draft) => {
+    outcome = approvePendingUpdate(draft, id, reviewNote);
+  });
+  const finalOutcome = outcome as ReturnType<typeof approvePendingUpdate> | null;
+  if (!finalOutcome || !finalOutcome.ok) {
+    res.status(400).json({ error: finalOutcome ? finalOutcome.error : '未知错误' });
+    return;
+  }
+  res.json(finalOutcome.update);
+});
+
+app.post('/api/policy/updates/:id/reject', (req, res) => {
+  const { id } = req.params;
+  const { reviewNote } = (req.body || {}) as { reviewNote?: string };
+  let outcome: ReturnType<typeof rejectPendingUpdate> | null = null;
+  store.updateState((draft) => {
+    outcome = rejectPendingUpdate(draft, id, reviewNote);
+  });
+  const finalOutcome = outcome as ReturnType<typeof rejectPendingUpdate> | null;
+  if (!finalOutcome || !finalOutcome.ok) {
+    res.status(400).json({ error: finalOutcome ? finalOutcome.error : '未知错误' });
+    return;
+  }
+  res.json(finalOutcome.update);
+});
+
+app.post('/api/policy/updates/:id/rollback', (req, res) => {
+  const { id } = req.params;
+  let outcome: ReturnType<typeof rollbackPendingUpdate> | null = null;
+  store.updateState((draft) => {
+    outcome = rollbackPendingUpdate(draft, id);
+  });
+  const finalOutcome = outcome as ReturnType<typeof rollbackPendingUpdate> | null;
+  if (!finalOutcome || !finalOutcome.ok) {
+    res.status(400).json({ error: finalOutcome ? finalOutcome.error : '未知错误' });
+    return;
+  }
+  res.json(finalOutcome.update);
 });
 
 app.post('/api/reset-demo', (_req, res) => {

@@ -7,16 +7,23 @@ import type {
   LlmSettings,
   MajorGroup,
   MonteCarloResult,
+  PendingPolicyUpdate,
+  PolicySourceConfig,
   PortfolioPlan,
   PortfolioSlot,
   ProvinceCode,
+  ProvinceRuleOverride,
   RankBandEntry,
+  SubjectRequirement,
 } from '@shared/types';
 import type { ProvinceRuleConfig } from '@shared/provinceRules';
 
 export interface BootstrapPayload {
   dataNotice: string;
   provinceRules: Record<ProvinceCode, ProvinceRuleConfig>;
+  provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
+  policySources: PolicySourceConfig[];
+  pendingUpdates: PendingPolicyUpdate[];
   rankBands: RankBandEntry[];
   majorGroups: MajorGroup[];
   candidates: CandidateProfile[];
@@ -135,6 +142,86 @@ export const api = {
     requestJson<MajorGroup>('/api/major-groups/quick-add', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  // 方案 B：2027 政策信源雷达 + Staging 审批回滚
+  addPolicySource: (body: {
+    name: string;
+    province: ProvinceCode | 'ALL';
+    kind: PolicySourceConfig['kind'];
+    url: string;
+    expectedWindow?: string;
+    targetUniversityName?: string;
+  }) =>
+    requestJson<PolicySourceConfig>('/api/policy/sources', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  togglePolicySource: (id: string) =>
+    requestJson<{ policySources: PolicySourceConfig[] }>(
+      `/api/policy/sources/${encodeURIComponent(id)}/toggle`,
+      { method: 'PUT' },
+    ),
+  checkPolicySources: (sourceId?: string) =>
+    requestJson<{
+      checkedCount: number;
+      changedCount: number;
+      manualRequiredCount: number;
+      policySources: PolicySourceConfig[];
+      pendingUpdates: PendingPolicyUpdate[];
+    }>('/api/policy/check', {
+      method: 'POST',
+      body: JSON.stringify(sourceId ? { sourceId } : {}),
+    }),
+  stageProvinceRule: (body: {
+    province: ProvinceCode;
+    maxParallelGroups?: number;
+    maxMajorsPerGroup?: number;
+    filingRatioPct?: number;
+    specialNotes?: string[];
+    sourceNote: string;
+    sourceUrl?: string;
+  }) =>
+    requestJson<PendingPolicyUpdate>('/api/policy/stage/province-rule', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  stageBrochureUpdate: (body: {
+    groupId: string;
+    newBrochureText: string;
+    sourceUrl?: string;
+    sourceNote?: string;
+  }) =>
+    requestJson<PendingPolicyUpdate>('/api/policy/stage/brochure', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  stageMajorGroupPatch: (body: {
+    groupId: string;
+    currentPlanCount?: number;
+    subjectReq?: SubjectRequirement;
+    groupName?: string;
+    addedMajors?: string[];
+    removedMajors?: string[];
+    sourceUrl?: string;
+    sourceNote?: string;
+  }) =>
+    requestJson<PendingPolicyUpdate>('/api/policy/stage/major-group', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  approvePolicyUpdate: (id: string, reviewNote?: string) =>
+    requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewNote }),
+    }),
+  rejectPolicyUpdate: (id: string, reviewNote?: string) =>
+    requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewNote }),
+    }),
+  rollbackPolicyUpdate: (id: string) =>
+    requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/rollback`, {
+      method: 'POST',
     }),
   resetDemo: () => requestJson<{ ok: boolean }>('/api/reset-demo', { method: 'POST' }),
 };

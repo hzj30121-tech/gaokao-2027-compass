@@ -5,9 +5,14 @@ import type {
   CandidateProfile,
   LlmSettings,
   MajorGroup,
+  PendingPolicyUpdate,
+  PolicySourceConfig,
   PortfolioPlan,
+  ProvinceCode,
+  ProvinceRuleOverride,
   RankBandEntry,
 } from '../shared/types';
+import { buildDefaultPolicySources } from './policyWatcher';
 import { createInitialSeedState } from './seedData';
 
 export interface WorkspaceState {
@@ -19,6 +24,9 @@ export interface WorkspaceState {
   plans: PortfolioPlan[];
   brochureReports: Record<string, BrochureAuditReport>;
   completedMilestones: string[];
+  provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
+  policySources: PolicySourceConfig[];
+  pendingUpdates: PendingPolicyUpdate[];
   llmSettings: LlmSettings;
 }
 
@@ -46,11 +54,21 @@ export class LocalWorkspaceStore {
           if (!Array.isArray(parsed.completedMilestones)) {
             parsed.completedMilestones = [];
           }
+          if (!parsed.provinceRulesOverrides || typeof parsed.provinceRulesOverrides !== 'object') {
+            parsed.provinceRulesOverrides = {};
+          }
+          if (!Array.isArray(parsed.policySources) || parsed.policySources.length === 0) {
+            parsed.policySources = buildDefaultPolicySources();
+          }
+          if (!Array.isArray(parsed.pendingUpdates)) {
+            parsed.pendingUpdates = [];
+          }
+          parsed.version = Math.max(parsed.version, 9);
           return parsed;
         }
       }
     } catch {
-      // 损坏或旧版本时自动重建最新 v2 种子数据
+      // 损坏或旧版本时自动重建最新种子数据
     }
     const seed = createInitialSeedState();
     this.saveToDisk(seed);

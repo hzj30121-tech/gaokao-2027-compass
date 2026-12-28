@@ -12,6 +12,7 @@ import {
 import { analyzeGroupDiff } from '../shared/groupDiff';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { lintPortfolio } from '../shared/portfolioLinter';
+import { resolveProvinceRules } from '../shared/provinceRules';
 import { evaluateMajorGroup } from '../shared/purityAndFilter';
 import {
   analyzeEliteRankStrategy,
@@ -33,6 +34,15 @@ import {
   verifyQuoteInSource,
 } from '../server/brochureDueDiligence';
 import { parseDelimitedTable } from '../server/csvImporter';
+import {
+  approvePendingUpdate,
+  probePolicySource,
+  rejectPendingUpdate,
+  rollbackPendingUpdate,
+  stageBrochureUpdate,
+  stageMajorGroupPatch,
+  stageProvinceRuleUpdate,
+} from '../server/policyWatcher';
 import { ALL_147_DOUBLE_FIRST_CLASS } from '../server/seedDoubleFirstClassCatalog';
 import { createInitialSeedState } from '../server/seedData';
 
@@ -480,6 +490,187 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
           expect(rows[i].cumulativeRank).toBeGreaterThan(rows[i - 1].cumulativeRank);
         }
       }
+    }
+  });
+
+  it('7维度深度红队交叉一致性核验：院校代码双射、跨省元数据一致、组内专业不倒挂、医学不入物理不限、考生三档自洽', () => {
+    const codeToMeta = new Map<string, { name: string; coreTiers: string; city: string; pg: number }>();
+    const nameToCode = new Map<string, string>();
+
+    for (const g of seed.majorGroups) {
+      const prevCode = nameToCode.get(g.universityName);
+      expect(prevCode === undefined || prevCode === g.universityCode).toBe(true);
+      nameToCode.set(g.universityName, g.universityCode);
+
+      const coreTiers = [...g.universityTiers]
+        .filter((t) => ['985', '211', '双一流'].includes(t))
+        .sort()
+        .join('|');
+      const prev = codeToMeta.get(g.universityCode);
+      if (prev) {
+        expect(prev.name).toBe(g.universityName);
+        expect(prev.coreTiers).toBe(coreTiers);
+        expect(prev.city).toBe(g.city);
+        expect(Math.abs(prev.pg - g.postgradRate)).toBeLessThanOrEqual(2.0);
+      } else {
+        codeToMeta.set(g.universityCode, {
+          name: g.universityName,
+          coreTiers,
+          city: g.city,
+          pg: g.postgradRate,
+        });
+      }
+
+      const h26 = g.history.find((h) => h.year === 2026);
+      const h25 = g.history.find((h) => h.year === 2025);
+      for (const m of g.majors) {
+        if (h26 && m.history2026Rank) {
+          expect(m.history2026Rank).toBeLessThanOrEqual(h26.minRank + 5);
+        }
+        if (h25 && m.history2025Rank) {
+          expect(m.history2025Rank).toBeLessThanOrEqual(h25.minRank + 5);
+        }
+        if (g.subjectReq === '物理不限') {
+          expect(/(临床医学|口腔医学|麻醉学|动物医学|中医学)/.test(m.name)).toBe(false);
+        }
+        expect(m.tuition).toBeGreaterThanOrEqual(0);
+        expect(m.tuition).toBeLessThanOrEqual(150000);
+      }
+      expect(g.postgradRate).toBeGreaterThanOrEqual(2);
+      expect(g.postgradRate).toBeLessThanOrEqual(75);
+    }
+
+    for (const c of seed.candidates) {
+      for (const k of ['optimistic', 'normal', 'conservative'] as const) {
+        expect(c.scenarios[k].rank).toBe(
+          scoreToRank(c.scenarios[k].score, c.province, seed.rankBands, 2026),
+        );
+      }
+    }
+  });
+
+  it('方案B全链路闭环：官网巡检探测变更、反爬/PDF诚实降级、Staging Diff人工签核热生效与一键回滚', async () => {
+    const work = createInitialSeedState();
+    const snSrc = work.policySources.find((s) => s.id === 'src-sn-sneea-policy')!;
+
+    // 1. 首次巡检建基线 + 无变更 -> unchanged
+    const r1 = await probePolicySource(snSrc, work, async () => ({
+      ok: true,
+      status: 200,
+      contentType: 'text/html',
+      bodyText: '<html><title>陕西省2026高考公告</title><body>本科普通批设45个院校专业组</body></html>',
+    }));
+    expect(r1.updatedSource.lastStatus).toBe('unchanged');
+    expect(r1.stagedUpdate).toBeUndefined();
+
+    // 2. 官网发布 2027 新政（平行志愿增至 50 个、投档比例 105%）-> 自动写入 Staging，绝不直接改正式库
+    const r2 = await probePolicySource(r1.updatedSource, work, async () => ({
+      ok: true,
+      status: 200,
+      contentType: 'text/html',
+      bodyText:
+        '<html><title>2027年陕西省普通高校招生实施办法</title><body>2027年本科普通批设50个院校专业组，投档比例上限105%</body></html>',
+    }));
+    expect(r2.updatedSource.lastStatus).toBe('changed');
+    expect(r2.stagedUpdate?.kind).toBe('province_rule');
+    expect(r2.stagedUpdate?.diffFields.length).toBe(2);
+    expect(resolveProvinceRules(work.provinceRulesOverrides).SN.maxParallelGroups).toBe(45);
+
+    // 3. 遇到 403 反爬或二进制 PDF -> 诚实降级为 manual_required
+    const r403 = await probePolicySource(snSrc, work, async () => ({
+      ok: false,
+      status: 403,
+      contentType: 'text/html',
+      bodyText: '',
+    }));
+    expect(r403.updatedSource.lastStatus).toBe('manual_required');
+    const rPdf = await probePolicySource(snSrc, work, async () => ({
+      ok: true,
+      status: 200,
+      contentType: 'application/pdf',
+      bodyText: '%PDF-1.7',
+    }));
+    expect(rPdf.updatedSource.lastStatus).toBe('manual_required');
+
+    // 4. 人工签核省规则 -> 立即生效并贯通 Linter，随后一键回滚恢复 45 组
+    work.pendingUpdates.unshift(r2.stagedUpdate!);
+    expect(approvePendingUpdate(work, r2.stagedUpdate!.id).ok).toBe(true);
+    const updatedSnRule = resolveProvinceRules(work.provinceRulesOverrides).SN;
+    expect(updatedSnRule.maxParallelGroups).toBe(50);
+    expect(updatedSnRule.filingRatioPct).toBe(105);
+
+    const tightStaged = stageProvinceRuleUpdate(work, {
+      province: 'SN',
+      maxParallelGroups: 5,
+      sourceNote: '极端压力测试',
+    });
+    expect(tightStaged.ok).toBe(true);
+    if (tightStaged.ok) {
+      work.pendingUpdates.unshift(tightStaged.update);
+      approvePendingUpdate(work, tightStaged.update.id);
+      const tightRule = resolveProvinceRules(work.provinceRulesOverrides).SN;
+      const cand = work.candidates.find((c) => c.province === 'SN')!;
+      const provGroups = work.majorGroups.filter((g) => g.province === 'SN');
+      const evalMap = new Map(provGroups.map((g) => [g.id, evaluateMajorGroup(g, cand)]));
+      const plan = work.plans.find((p) => p.candidateId === cand.id)!;
+      const sim = runPortfolioMonteCarlo(plan.slots, evalMap, cand, 500);
+      const issues = lintPortfolio(plan.slots, evalMap, cand, sim, work.brochureReports, tightRule);
+      expect(issues.some((i) => i.code === 'EXCEED_PROVINCE_LIMIT')).toBe(true);
+
+      expect(rollbackPendingUpdate(work, tightStaged.update.id).ok).toBe(true);
+      expect(resolveProvinceRules(work.provinceRulesOverrides).SN.maxParallelGroups).toBe(50);
+    }
+    expect(rollbackPendingUpdate(work, r2.stagedUpdate!.id).ok).toBe(true);
+    expect(resolveProvinceRules(work.provinceRulesOverrides).SN.maxParallelGroups).toBe(45);
+
+    // 5. 2027 新章程送审 + 签核（自动触发排雷）+ 一键回滚
+    const brStaged = stageBrochureUpdate(work, {
+      groupId: 'SN-10054-102',
+      newBrochureText:
+        '华北电力大学2027年最新招生章程：本组每年学费5500元，要求高考英语单科成绩不低于120分，色盲考生不予录取电气工程及其自动化。',
+      sourceNote: '2027-05 阳光高考',
+    });
+    expect(brStaged.ok).toBe(true);
+    if (brStaged.ok) {
+      work.pendingUpdates.unshift(brStaged.update);
+      expect(approvePendingUpdate(work, brStaged.update.id).ok).toBe(true);
+      expect(work.brochureReports['SN-10054-102']?.findings.length).toBeGreaterThanOrEqual(2);
+      expect(rollbackPendingUpdate(work, brStaged.update.id).ok).toBe(true);
+    }
+
+    // 6. 2027 专业组扩缩招+新增专业送审 -> 签核严格维持计划数恒等式 -> 一键回滚精确还原
+    const grpStaged = stageMajorGroupPatch(work, {
+      groupId: 'HN-10533-106',
+      currentPlanCount: 300,
+      addedMajors: ['人工智能（2027新增）'],
+      sourceNote: '2027湖南计划汇编',
+    });
+    expect(grpStaged.ok).toBe(true);
+    if (grpStaged.ok) {
+      work.pendingUpdates.unshift(grpStaged.update);
+      expect(approvePendingUpdate(work, grpStaged.update.id).ok).toBe(true);
+      const patched = work.majorGroups.find((g) => g.id === 'HN-10533-106')!;
+      expect(patched.currentPlanCount).toBe(300);
+      expect(patched.majors.reduce((s, m) => s + m.planCount, 0)).toBe(300);
+      expect(patched.majors.some((m) => m.name === '人工智能（2027新增）')).toBe(true);
+
+      expect(rollbackPendingUpdate(work, grpStaged.update.id).ok).toBe(true);
+      const restored = work.majorGroups.find((g) => g.id === 'HN-10533-106')!;
+      expect(restored.currentPlanCount).toBe(240);
+      expect(restored.majors.length).toBe(3);
+    }
+
+    // 7. 驳回路径验证：正式库零变更
+    const rejStaged = stageProvinceRuleUpdate(work, {
+      province: 'HN',
+      maxParallelGroups: 60,
+      sourceNote: '待核实传闻',
+    });
+    expect(rejStaged.ok).toBe(true);
+    if (rejStaged.ok) {
+      work.pendingUpdates.unshift(rejStaged.update);
+      expect(rejectPendingUpdate(work, rejStaged.update.id).ok).toBe(true);
+      expect(resolveProvinceRules(work.provinceRulesOverrides).HN.maxParallelGroups).toBe(45);
     }
   });
 

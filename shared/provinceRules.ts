@@ -1,4 +1,9 @@
-import type { ProvinceCode, SubjectCode, SubjectRequirement } from './types';
+import type {
+  ProvinceCode,
+  ProvinceRuleOverride,
+  SubjectCode,
+  SubjectRequirement,
+} from './types';
 
 export interface ProvinceRuleConfig {
   code: ProvinceCode;
@@ -13,6 +18,12 @@ export interface ProvinceRuleConfig {
   specialNotes: string[];
   /** 历史样本浅时自动放大的位次不确定性系数 */
   baseUncertaintyFactor: number;
+  /** 若由方案 B 政策审批台热覆盖生效，记录来源与生效年份 */
+  activeOverrideMeta?: {
+    effectiveYear: number;
+    updatedAt: string;
+    sourceNote: string;
+  };
 }
 
 export const PROVINCE_RULES: Record<ProvinceCode, ProvinceRuleConfig> = {
@@ -85,4 +96,70 @@ export function checkSubjectEligibility(
     default:
       return false;
   }
+}
+
+/**
+ * 校验并合并 2027 省规则热覆盖（确保非法数值绝不能污染核心引擎）
+ */
+export function validateProvinceRuleOverride(
+  patch: Partial<ProvinceRuleOverride>,
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (patch.maxParallelGroups !== undefined) {
+    if (
+      !Number.isInteger(patch.maxParallelGroups) ||
+      patch.maxParallelGroups < 5 ||
+      patch.maxParallelGroups > 120
+    ) {
+      errors.push('平行志愿数量必须为 5–120 之间的整数');
+    }
+  }
+  if (patch.maxMajorsPerGroup !== undefined) {
+    if (
+      !Number.isInteger(patch.maxMajorsPerGroup) ||
+      patch.maxMajorsPerGroup < 1 ||
+      patch.maxMajorsPerGroup > 12
+    ) {
+      errors.push('组内专业志愿上限必须为 1–12 之间的整数');
+    }
+  }
+  if (patch.filingRatioPct !== undefined) {
+    if (
+      !Number.isFinite(patch.filingRatioPct) ||
+      patch.filingRatioPct < 100 ||
+      patch.filingRatioPct > 120
+    ) {
+      errors.push('投档比例上限必须为 100–120 之间的合法百分比');
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+export function resolveProvinceRules(
+  overrides?: Partial<Record<ProvinceCode, ProvinceRuleOverride>>,
+): Record<ProvinceCode, ProvinceRuleConfig> {
+  const mergeOne = (code: ProvinceCode): ProvinceRuleConfig => {
+    const base = PROVINCE_RULES[code];
+    const ov = overrides?.[code];
+    if (!ov) return base;
+    const check = validateProvinceRuleOverride(ov);
+    if (!check.valid) return base;
+    return {
+      ...base,
+      maxParallelGroups: ov.maxParallelGroups ?? base.maxParallelGroups,
+      maxMajorsPerGroup: ov.maxMajorsPerGroup ?? base.maxMajorsPerGroup,
+      filingRatioPct: ov.filingRatioPct ?? base.filingRatioPct,
+      specialNotes:
+        ov.specialNotes && ov.specialNotes.length > 0 ? ov.specialNotes : base.specialNotes,
+      activeOverrideMeta: {
+        effectiveYear: ov.effectiveYear,
+        updatedAt: ov.updatedAt,
+        sourceNote: ov.sourceNote,
+      },
+    };
+  };
+  return {
+    SN: mergeOne('SN'),
+    HN: mergeOne('HN'),
+  };
 }

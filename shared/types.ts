@@ -488,3 +488,106 @@ export interface ScoreLookupResult {
   matches: GroupHistoricalMatch[];
   byMajorIndex: MajorCrossSchoolSummary[];
 }
+
+// ==================== 方案 B：2027 政策信源雷达 + Staging 审批回滚模型 ====================
+
+export type PolicySourceKind =
+  | 'province_policy'
+  | 'rank_band_notice'
+  | 'brochure_2027'
+  | 'admission_plan_2027';
+
+export type PolicyCheckStatus =
+  | 'idle'
+  | 'unchanged'
+  | 'changed'
+  | 'manual_required'
+  | 'error';
+
+export interface PolicySourceConfig {
+  id: string;
+  name: string;
+  province: ProvinceCode | 'ALL';
+  kind: PolicySourceKind;
+  url: string;
+  expectedWindow: string;
+  checkFrequency: 'weekly' | 'daily_peak';
+  enabled: boolean;
+  lastCheckedAt?: string;
+  lastStatus: PolicyCheckStatus;
+  lastHash?: string;
+  lastHeadline?: string;
+  lastError?: string;
+  targetGroupId?: string;
+  targetUniversityName?: string;
+}
+
+export interface ProvinceRuleOverride {
+  maxParallelGroups?: number;
+  maxMajorsPerGroup?: number;
+  filingRatioPct?: number;
+  specialNotes?: string[];
+  effectiveYear: number;
+  updatedAt: string;
+  sourceNote: string;
+}
+
+export type PendingUpdateKind =
+  | 'province_rule'
+  | 'brochure_text'
+  | 'major_group_patch'
+  | 'policy_notice';
+
+export type PendingUpdateStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'rolled_back';
+
+export interface PolicyDiffField {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+  riskLevel: 'high' | 'medium' | 'low';
+}
+
+export interface PendingPolicyUpdate {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  province: ProvinceCode | 'ALL';
+  kind: PendingUpdateKind;
+  title: string;
+  detectedAt: string;
+  sourceUrl: string;
+  summary: string;
+  diffFields: PolicyDiffField[];
+  /** 结构化变更载荷（审批通过后按类型写入正式库） */
+  payload: {
+    provinceRulePatch?: ProvinceRuleOverride & { province: ProvinceCode };
+    brochurePatch?: {
+      groupId: string;
+      universityName: string;
+      newBrochureText: string;
+    };
+    majorGroupPatch?: {
+      groupId: string;
+      currentPlanCount?: number;
+      subjectReq?: SubjectRequirement;
+      groupName?: string;
+      addedMajors?: string[];
+      removedMajors?: string[];
+    };
+    noticeText?: string;
+  };
+  status: PendingUpdateStatus;
+  reviewedAt?: string;
+  reviewNote?: string;
+  /** 审批合入前留存的精确快照，用于一键回滚 */
+  snapshotBefore?: {
+    provinceRuleOverride?: ProvinceRuleOverride | null;
+    brochureText?: string | null;
+    majorGroup?: MajorGroup | null;
+  };
+}
