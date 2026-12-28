@@ -33,6 +33,7 @@ import {
   verifyQuoteInSource,
 } from '../server/brochureDueDiligence';
 import { parseDelimitedTable } from '../server/csvImporter';
+import { ALL_147_DOUBLE_FIRST_CLASS } from '../server/seedDoubleFirstClassCatalog';
 import { createInitialSeedState } from '../server/seedData';
 
 describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉回归基线）', () => {
@@ -379,6 +380,43 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(eeGroup.minScore2026).toBe(631);
     const normalFit = eeGroup.scenarioFits.find((f) => f.scenario === 'normal')!;
     expect(normalFit.status === '稳录' || normalFit.status === '可冲/压线').toBe(true);
+  });
+
+  it('全量 985/211/双一流高校覆盖：陕/湘双省均 100% 收录全部 39 所 985、116 所 211、147 所第二轮双一流（+华电保定=148实体）', () => {
+    // 校验源目录本身零重码、零重名且数量精确
+    const catalogCodes = new Set(ALL_147_DOUBLE_FIRST_CLASS.map((x) => x.code));
+    const catalogNames = new Set(ALL_147_DOUBLE_FIRST_CLASS.map((x) => x.name));
+    expect(ALL_147_DOUBLE_FIRST_CLASS.length).toBe(148);
+    expect(catalogCodes.size).toBe(148);
+    expect(catalogNames.size).toBe(148);
+
+    for (const prov of ['SN', 'HN'] as const) {
+      const dir = listUniversitiesInProvince(prov, seed.majorGroups, seed.rankBands);
+      const c985 = dir.filter((u) => u.universityTiers.includes('985')).length;
+      const c211 = dir.filter((u) => u.universityTiers.includes('211')).length;
+      const cDfc = dir.filter((u) => u.universityTiers.includes('双一流')).length;
+      expect(c985).toBe(39);
+      expect(c211).toBe(116);
+      expect(cDfc).toBe(148);
+    }
+
+    // 校验新增名校简称检索命中
+    for (const [alias, expectedName] of [
+      ['清华', '清华大学'],
+      ['上财', '上海财经大学'],
+      ['协和', '北京协和医学院'],
+      ['南科大', '南方科技大学'],
+      ['国科大', '中国科学院大学'],
+    ] as const) {
+      const hit = queryUniversityProfiles({
+        query: alias,
+        province: 'SN',
+        groups: seed.majorGroups,
+        rankBands: seed.rankBands,
+        candidate: snCand,
+      });
+      expect(hit.some((p) => p.universityName === expectedName)).toBe(true);
+    }
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {

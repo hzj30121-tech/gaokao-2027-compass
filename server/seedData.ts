@@ -9,6 +9,7 @@ import type {
   ProvinceCode,
   RankBandEntry,
 } from '../shared/types';
+import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalog';
 import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
 import { buildFullScienceMajorGroups } from './seedScienceGroups';
 import type { WorkspaceState } from './store';
@@ -1618,12 +1619,13 @@ export function createInitialSeedState(): WorkspaceState {
     ...buildOfficialAnchoredRankTable('HN', 2025),
     ...buildOfficialAnchoredRankTable('HN', 2026),
   ];
+  const baseGroups = [
+    ...buildSeedMajorGroups(),
+    ...buildFullDisciplineMajorGroups(),
+    ...buildFullScienceMajorGroups(),
+  ];
   const majorGroups = calibrateGroupsWithDualYearTables(
-    [
-      ...buildSeedMajorGroups(),
-      ...buildFullDisciplineMajorGroups(),
-      ...buildFullScienceMajorGroups(),
-    ],
+    [...baseGroups, ...buildMissingDoubleFirstClassGroups(baseGroups)],
     rankBands,
   );
 
@@ -1733,9 +1735,9 @@ export function createInitialSeedState(): WorkspaceState {
   }
 
   return {
-    version: 6,
+    version: 7,
     dataNotice:
-      '已接入【2025 & 2026 陕西/湖南物理类官方锚点双年一分一段表】并覆盖【物理类全 12 大学科门类 + 理学 0701–0712 全 12 个专业类 + 华北电力大学等目标校全景查询】；支持按“目标院校”“物理类全专业”“分数位次”三维度精准查校，亦可 30 秒极速补录任意库外高校。',
+      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】在陕/湘的预演参考档案，并与【2025 & 2026 官方锚点一分一段表】数学对齐；正式填报前可通过「目标院校 30 秒修正」或「数据中心官方 CSV 导入」替换为省考试院当年实录数据。',
     rankBands,
     majorGroups,
     candidates,

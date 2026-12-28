@@ -49,6 +49,8 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
   onDataChanged,
 }) => {
   const [query, setQuery] = useState('华北电力大学');
+  const [tierFilter, setTierFilter] = useState<'全部' | '985' | '211' | '双一流' | '省属强校'>('全部');
+  const [dirLimit, setDirLimit] = useState(36);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
 
   // 30 秒单校极速补录表单状态
@@ -73,6 +75,24 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
     () => listUniversitiesInProvince(candidate.province, majorGroups, rankBands),
     [candidate.province, majorGroups, rankBands],
   );
+
+  const tierCounts = useMemo(() => {
+    const c985 = directory.filter((u) => u.universityTiers.includes('985')).length;
+    const c211 = directory.filter((u) => u.universityTiers.includes('211')).length;
+    const cDfc = directory.filter((u) => u.universityTiers.includes('双一流')).length;
+    const cOther = directory.filter((u) => !u.universityTiers.includes('双一流')).length;
+    return { c985, c211, cDfc, cOther };
+  }, [directory]);
+
+  const filteredDirectory = useMemo(() => {
+    return directory.filter((u) => {
+      if (tierFilter === '985') return u.universityTiers.includes('985');
+      if (tierFilter === '211') return u.universityTiers.includes('211');
+      if (tierFilter === '双一流') return u.universityTiers.includes('双一流');
+      if (tierFilter === '省属强校') return !u.universityTiers.includes('双一流');
+      return true;
+    });
+  }, [directory, tierFilter]);
 
   const profiles = useMemo(
     () =>
@@ -202,14 +222,18 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
           ))}
           <button
             type="button"
-            onClick={() => setQuery('')}
+            onClick={() => {
+              setQuery('');
+              setTierFilter('全部');
+              setDirLimit(36);
+            }}
             className={`px-2.5 py-1 rounded-full border font-medium cursor-pointer ${
               query === ''
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
             }`}
           >
-            浏览{rule.name}全部 {directory.length} 所已收录高校
+            浏览全部 {directory.length} 所高校（985:{tierCounts.c985} / 211:{tierCounts.c211} / 双一流:{tierCounts.cDfc}）
           </button>
         </div>
 
@@ -453,45 +477,95 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
         </div>
       )}
 
-      {/* 4. 当搜索框为空时：展示本省已收录全部高校索引卡片网格，点击即进入单校全景 */}
+      {/* 4. 当搜索框为空时：展示本省已收录全部高校索引（含 985 / 211 / 双一流 层次筛选） */}
       {!query.trim() && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {directory.map((uni) => (
-            <div
-              key={uni.universityName}
-              onClick={() => setQuery(uni.universityName)}
-              className="bg-white rounded-xl border border-slate-200 p-3.5 hover:border-indigo-400 cursor-pointer transition-all shadow-xs space-y-1.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">{uni.universityName}</h3>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
-                  {uni.groupCount} 个专业组
-                </span>
+        <div className="space-y-3">
+          <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-2 text-xs shadow-xs">
+            <span className="font-semibold text-slate-600">按层次筛选全国名校库：</span>
+            {(
+              [
+                ['全部', `全部 (${directory.length})`],
+                ['985', `985工程 (${tierCounts.c985}/39)`],
+                ['211', `211工程 (${tierCounts.c211})`],
+                ['双一流', `第二轮双一流 (${tierCounts.cDfc})`],
+                ['省属强校', `省属/行业强校 (${tierCounts.cOther})`],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setTierFilter(k);
+                  setDirLimit(36);
+                }}
+                className={`px-2.5 py-1 rounded-full border font-semibold cursor-pointer ${
+                  tierFilter === k
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredDirectory.slice(0, dirLimit).map((uni) => (
+              <div
+                key={uni.universityName}
+                onClick={() => setQuery(uni.universityName)}
+                className="bg-white rounded-xl border border-slate-200 p-3.5 hover:border-indigo-400 cursor-pointer transition-all shadow-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">{uni.universityName}</h3>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                    {uni.groupCount} 组
+                  </span>
+                </div>
+                <div className="text-xs text-slate-600">
+                  {uni.city} · {uni.universityTiers.slice(0, 3).join('/')} · 保研 {uni.postgradRate}%
+                </div>
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                  <span className="text-slate-500">
+                    26参考：
+                    <strong className="text-slate-900">
+                      {uni.minScore2026 !== null
+                        ? uni.minScore2026 === uni.maxScore2026
+                          ? `${uni.minScore2026}分`
+                          : `${uni.minScore2026}–${uni.maxScore2026}分`
+                        : '-'}
+                    </strong>
+                  </span>
+                  <span className="text-indigo-700 font-semibold">
+                    {uni.minRank2026 !== null
+                      ? uni.minRank2026 === uni.maxRank2026
+                        ? `${uni.minRank2026.toLocaleString()}名`
+                        : `${uni.minRank2026.toLocaleString()}–${uni.maxRank2026?.toLocaleString()}名`
+                      : ''}
+                  </span>
+                </div>
               </div>
-              <div className="text-xs text-slate-600">
-                {uni.city} · {uni.universityTiers.slice(0, 3).join('/')} · 保研 {uni.postgradRate}%
-              </div>
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
-                <span className="text-slate-500">
-                  26投档：
-                  <strong className="text-slate-900">
-                    {uni.minScore2026 !== null
-                      ? uni.minScore2026 === uni.maxScore2026
-                        ? `${uni.minScore2026}分`
-                        : `${uni.minScore2026}–${uni.maxScore2026}分`
-                      : '-'}
-                  </strong>
-                </span>
-                <span className="text-indigo-700 font-semibold">
-                  {uni.minRank2026 !== null
-                    ? uni.minRank2026 === uni.maxRank2026
-                      ? `${uni.minRank2026.toLocaleString()}名`
-                      : `${uni.minRank2026.toLocaleString()}–${uni.maxRank2026?.toLocaleString()}名`
-                    : ''}
-                </span>
-              </div>
+            ))}
+          </div>
+
+          {filteredDirectory.length > dirLimit && (
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setDirLimit((n) => n + 36)}
+                className="px-4 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-700 text-xs font-semibold hover:bg-indigo-50 cursor-pointer"
+              >
+                展开更多高校（已显示 {dirLimit} / {filteredDirectory.length} 所）
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirLimit(filteredDirectory.length)}
+                className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-200/60 cursor-pointer"
+              >
+                全部展开
+              </button>
             </div>
-          ))}
+          )}
         </div>
       )}
 
