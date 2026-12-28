@@ -28,7 +28,12 @@ import {
   scoreToRank,
 } from '../shared/rankConverter';
 import { lookupHistoricalAdmissionsByScore } from '../shared/scoreLookup';
-import { BATCH_LOCK_CHAIN, filterTimeline } from '../shared/timeline2027';
+import {
+  BATCH_LOCK_CHAIN,
+  filterTimeline,
+  GAOKAO_CONCEPTS,
+  getConceptById,
+} from '../shared/timeline2027';
 import {
   listUniversitiesInProvince,
   queryUniversityProfiles,
@@ -165,13 +170,21 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(fakeCheck.verified).toBe(false);
   });
 
-  it('2027年1-6月作战时间轴：覆盖全部6个月份与强基/综评/提前批/普通批关键锁档链路', () => {
+  it('2027年1-6月作战时间轴：覆盖全部6个月份21个深化环节、16大核心概念百科与关键锁档链路', () => {
     const snItems = filterTimeline('SN', '全部');
     const hnItems = filterTimeline('HN', '全部');
     const months = new Set(snItems.map((m) => m.month));
     expect(months.size).toBe(6);
-    expect(hnItems.length).toBeGreaterThanOrEqual(12);
+    expect(snItems.length).toBe(21);
+    expect(hnItems.length).toBe(21);
     expect(BATCH_LOCK_CHAIN.length).toBe(3);
+    expect(GAOKAO_CONCEPTS.length).toBe(16);
+    // 校验所有时间轴关联的概念 ID 均真实存在于概念百科中（零悬空引用）
+    for (const item of snItems) {
+      for (const cid of item.relatedConceptIds ?? []) {
+        expect(getConceptById(cid), `时间轴 ${item.id} 引用了不存在的概念 ${cid}`).toBeDefined();
+      }
+    }
     expect(snItems.some((m) => m.track === '强基计划' && m.month === 4)).toBe(true);
     expect(snItems.some((m) => m.track === '提前批（军校/公师）' && m.month === 6)).toBe(true);
   });

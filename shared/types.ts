@@ -195,6 +195,26 @@ export type TimelineTrack =
   | '提前批（军校/公师）'
   | '普通本科批志愿';
 
+export type ConceptCategory =
+  | '录取机制与规则'
+  | '特殊类型招生赛道'
+  | '院校专业组与志愿技巧'
+  | '专业培养与升学就业';
+
+export interface GaokaoConcept {
+  id: string;
+  term: string;
+  category: ConceptCategory;
+  shortDefinition: string;
+  mechanism: string;
+  strategyFor3k10k: string;
+  commonTrap: string;
+  provinceNote?: {
+    SN?: string;
+    HN?: string;
+  };
+}
+
 export interface TimelineMilestone {
   id: string;
   month: 1 | 2 | 3 | 4 | 5 | 6;
@@ -203,9 +223,27 @@ export interface TimelineMilestone {
   track: TimelineTrack;
   provinces: ProvinceCode[];
   priority: 'critical' | 'high' | 'normal';
+  /** 角色分工：家长主责还是考生主责 */
+  ownerRole?: string;
+  /** 本环节完成后应产出的明确交付物 */
+  deliverable?: string;
   /** 对 3000-10000 位次物化生考生的核心意义 */
   whyItMatters: string;
+  /** 陕西 vs 湖南本节点差异化操作要点 */
+  provinceSpecificTip?: {
+    SN?: string;
+    HN?: string;
+  };
   actionChecklist: string[];
+  /** 高频误区与反直觉避坑提示 */
+  pitfallAvoidance?: string;
+  /** 关联核心概念 ID（可在页面一键点开解析） */
+  relatedConceptIds?: string[];
+  /** 快捷跳转的工作站模块 */
+  jumpTarget?: {
+    tab: 'lookup' | 'university' | 'strategy' | 'sandbox' | 'diff' | 'brochure' | 'policy' | 'data';
+    label: string;
+  };
   lockWarning?: string;
 }
 
