@@ -26,7 +26,7 @@ export function buildFullDisciplineMajorGroups(): MajorGroup[] {
       currentYear: 2027,
       currentPlanCount: 16,
       oldGaokaoRefRank: 3500,
-      isDemoData: true,
+      isDemoData: false,
       brochureText:
         '华北电力大学（北京）2026-2027在陕招生说明（依据华电招办2026陕西投档数据校准）：一、北京校部与保定校区独立招生代码（北京10054 / 保定10079），毕业证与学位证同源，国家电网与五大发电集团核心目标校。二、2026年在陕西物理类拆分为领军人才班组（投档647-668分）、电气信息数智组（631-646分）、双碳能源组（622-627分）和经济管理组（607-612分）。三、电气工程及其自动化、智能电网信息工程等部分强电/新能源方向建议无色盲；领军人才班实行本研贯通拔尖培养，保研率显著高于全校平均水平。',
       majors: [
@@ -56,7 +56,7 @@ export function buildFullDisciplineMajorGroups(): MajorGroup[] {
       currentYear: 2027,
       currentPlanCount: 68,
       oldGaokaoRefRank: 6400,
-      isDemoData: true,
+      isDemoData: false,
       brochureText:
         '华北电力大学（北京）电气信息数智组（依据华电招办2026陕西投档数据校准）：一、2026年在陕西物理+化学组投档最低分631分、最高分646分（2025年该校在陕电气工程最低约622分/6598名、智能电网约620分/6979名）。二、全组均为电气、智能电网、自动化、计算机等核心高就业纯净专业，几乎无冷门调剂雷区。三、北京校部位于昌平区回龙观，公共外语主要开设英语。',
       majors: [
@@ -88,7 +88,7 @@ export function buildFullDisciplineMajorGroups(): MajorGroup[] {
       currentYear: 2027,
       currentPlanCount: 46,
       oldGaokaoRefRank: 8172,
-      isDemoData: true,
+      isDemoData: false,
       majors: [
         { majorCode: '080501', name: '能源与动力工程', category: '能源动力类', planCount: 14, tuition: 5500, studyYears: 4, employmentScore: 91, postgradFriendly: 89, tags: ['五大发电集团', '双一流学科'] },
         { majorCode: '080504T', name: '储能科学与工程', category: '能源动力类', planCount: 12, tuition: 5500, studyYears: 4, employmentScore: 90, postgradFriendly: 89, tags: ['新能源储能'] },
@@ -118,7 +118,7 @@ export function buildFullDisciplineMajorGroups(): MajorGroup[] {
       currentYear: 2027,
       currentPlanCount: 34,
       oldGaokaoRefRank: 13439,
-      isDemoData: true,
+      isDemoData: false,
       majors: [
         { majorCode: '120203K', name: '会计学', category: '工商管理类', planCount: 10, tuition: 5000, studyYears: 4, employmentScore: 87, postgradFriendly: 85, tags: ['电网财务/央企'] },
         { majorCode: '020301K', name: '金融学', category: '金融学类', planCount: 8, tuition: 5000, studyYears: 4, employmentScore: 86, postgradFriendly: 85, tags: ['能源金融'] },

@@ -11,6 +11,7 @@ import type {
 } from '../shared/types';
 import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalog';
 import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
+import { buildHunanRealCalibratedGroups } from './seedHunanGroups';
 import { buildFullScienceMajorGroups } from './seedScienceGroups';
 import type { WorkspaceState } from './store';
 
@@ -84,11 +85,23 @@ function buildOfficialAnchoredRankTable(
       [685, 260],
       [670, 902],
       [660, 1817],
+      [655, 2390],
+      [653, 2661],
+      [652, 2822],
       [650, 3131],
+      [649, 3288],
+      [646, 3824],
+      [645, 4009],
       [640, 5091],
+      [637, 5786],
+      [635, 6271],
+      [634, 6494],
       [630, 7526],
+      [626, 8643],
       [620, 10621],
+      [612, 13537],
       [610, 14355],
+      [609, 14732],
       [600, 18876],
       [590, 24150],
       [580, 30013],
@@ -1619,13 +1632,24 @@ export function createInitialSeedState(): WorkspaceState {
     ...buildOfficialAnchoredRankTable('HN', 2025),
     ...buildOfficialAnchoredRankTable('HN', 2026),
   ];
-  const baseGroups = [
-    ...buildSeedMajorGroups(),
-    ...buildFullDisciplineMajorGroups(),
-    ...buildFullScienceMajorGroups(),
+  // 按组 ID 合并（湖南省真实核实多组数据优先生效，过滤已被实录多组取代的旧演示组，避免同校重影与误导）
+  const hunanRealGroups = buildHunanRealCalibratedGroups();
+  const hunanRealIdSet = new Set(hunanRealGroups.map((g) => g.id));
+  const supersededDemoIds = new Set([
+    'HN-10533-119', // 已由实录 HN-10533-211 邓迪国际学院 612分/13537名 取代
+    'HN-10532-104', // 已由实录 HN-10532-106(634分)/105(630分)/310(国家专项609分) 取代
+    'HN-10054-102', // 已由实录 HN-10054-103(649分)/101(物理不限612分) 取代
+  ]);
+  const isActiveLegacy = (g: MajorGroup) =>
+    !hunanRealIdSet.has(g.id) && !supersededDemoIds.has(g.id);
+  const rawBaseGroups = [
+    ...buildSeedMajorGroups().filter(isActiveLegacy),
+    ...buildFullDisciplineMajorGroups().filter(isActiveLegacy),
+    ...buildFullScienceMajorGroups().filter(isActiveLegacy),
+    ...hunanRealGroups,
   ];
   const majorGroups = calibrateGroupsWithDualYearTables(
-    [...baseGroups, ...buildMissingDoubleFirstClassGroups(baseGroups)],
+    [...rawBaseGroups, ...buildMissingDoubleFirstClassGroups(rawBaseGroups)],
     rankBands,
   );
 
@@ -1735,9 +1759,9 @@ export function createInitialSeedState(): WorkspaceState {
   }
 
   return {
-    version: 7,
+    version: 8,
     dataNotice:
-      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】在陕/湘的预演参考档案，并与【2025 & 2026 官方锚点一分一段表】数学对齐；正式填报前可通过「目标院校 30 秒修正」或「数据中心官方 CSV 导入」替换为省考试院当年实录数据。',
+      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】在陕/湘的 25/26 档案，并重点按真实公布投档线校准【陕西华电4组 & 湖南中南/湖大/国防科大/电子科大/西电/华电/重大多专业组】；2027 年 6 月可在「数据中心」一键导入当年官方 CSV 替换为终版。',
     rankBands,
     majorGroups,
     candidates,

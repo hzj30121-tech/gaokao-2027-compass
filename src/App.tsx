@@ -355,9 +355,9 @@ export function App() {
         onCreateCandidate={handleCreateCandidate}
       />
 
-      {/* 导航标签页 */}
-      <div className="bg-white border-b border-slate-200 sticky top-0 z-10 no-print">
-        <div className="max-w-7xl mx-auto px-4 flex items-center gap-1 overflow-x-auto">
+      {/* 导航标签页（磨砂玻璃悬浮导航条） */}
+      <nav className="bg-white/90 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-20 shadow-2xs no-print">
+        <div className="max-w-7xl mx-auto px-4 py-1.5 flex items-center gap-1 overflow-x-auto">
           {tabs.map((t) => {
             const active = activeTab === t.key;
             return (
@@ -365,16 +365,20 @@ export function App() {
                 key={t.key}
                 type="button"
                 onClick={() => setActiveTab(t.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-3 text-xs font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
                   active
-                    ? 'border-indigo-600 text-indigo-700'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100/90'
                 }`}
               >
                 {t.icon}
                 {t.label}
                 {t.badge !== undefined && (
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${t.badgeTone}`}>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      active ? 'bg-white/20 text-white' : t.badgeTone
+                    }`}
+                  >
                     {t.badge}
                   </span>
                 )}
@@ -382,7 +386,7 @@ export function App() {
             );
           })}
         </div>
-      </div>
+      </nav>
 
       {/* 主内容区域 */}
       <main className="max-w-7xl w-full mx-auto px-4 py-5 flex-1">
@@ -513,6 +517,16 @@ export function App() {
           />
         )}
       </main>
+      <footer className="no-print border-t border-slate-200/80 bg-white/70 mt-8">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>
+            2027 高考志愿决策工作站 · 陕西 / 湖南 物化生（39所985 · 116所211 · 148双一流全覆盖）
+          </span>
+          <span>
+            确定性位次/蒙特卡洛引擎 · 严禁AI参与分数线计算 · 所有章程条款强制原文逐字验真
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

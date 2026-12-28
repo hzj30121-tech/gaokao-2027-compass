@@ -419,6 +419,70 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     }
   });
 
+  it('湖南省 25/26 实录多专业组精确校准与全库零重影零误差核验', () => {
+    const hnGroups = seed.majorGroups.filter((g) => g.province === 'HN');
+    const realHnGroups = hnGroups.filter((g) => !g.isDemoData);
+    expect(realHnGroups.length).toBe(20);
+
+    // 1. 已被实录多组取代的旧演示组绝不得残留重影
+    const allIds = new Set(seed.majorGroups.map((g) => g.id));
+    expect(allIds.has('HN-10533-119')).toBe(false);
+    expect(allIds.has('HN-10532-104')).toBe(false);
+    expect(allIds.has('HN-10054-102')).toBe(false);
+
+    // 2. 校验湖南 2026 核心实录投档分与位次 0 误差对齐
+    const expectedExact2026: Array<[string, number, number]> = [
+      ['HN-10533-113', 653, 2661], // 中南湘雅八年制/5+3
+      ['HN-10533-106', 646, 3824], // 中南计算机自动化
+      ['HN-10533-107', 637, 5786], // 中南临床五年
+      ['HN-10533-108', 635, 6271], // 中南能源轨交机械
+      ['HN-10533-211', 612, 13537], // 中南邓迪中外合作
+      ['HN-10533-319', 610, 14355], // 中南国家专项
+      ['HN-91002-111', 652, 2822], // 国防科大无军籍
+      ['HN-10532-106', 634, 6494], // 湖南大学电气计算机车辆
+      ['HN-10532-105', 630, 7526], // 湖南大学物理不限经管法
+      ['HN-10532-310', 609, 14732], // 湖南大学国家专项
+      ['HN-10614-102', 655, 2390], // 电子科大清水河
+      ['HN-10614-103', 649, 3288], // 电子科大沙河
+      ['HN-10701-103', 645, 4009], // 西电集成电路
+      ['HN-10701-104', 637, 5786], // 西电AI网安
+      ['HN-10701-102', 626, 8643], // 西电物理不限
+      ['HN-10701-201', 610, 14355], // 西电中外合作
+      ['HN-10054-103', 649, 3288], // 华北电力大学北京103组
+    ];
+    for (const [id, score26, rank26] of expectedExact2026) {
+      const grp = hnGroups.find((g) => g.id === id);
+      expect(grp, `缺失实录组 ${id}`).toBeDefined();
+      const h26 = grp!.history.find((h) => h.year === 2026)!;
+      expect(h26.minScore).toBe(score26);
+      expect(h26.minRank).toBe(rank26);
+    }
+
+    // 3. 全库零同省同校重名 groupCode，且四张一分一段表严格逐分单调递增
+    const seenUniGroup = new Set<string>();
+    for (const g of seed.majorGroups) {
+      const key = `${g.province}|${g.universityCode}|${g.groupCode}`;
+      expect(seenUniGroup.has(key), `同校重复组号 ${key}`).toBe(false);
+      seenUniGroup.add(key);
+      for (const h of g.history) {
+        const yr = h.year === 2025 || h.year === 2026 ? h.year : 2026;
+        const expectedScore = Math.round(rankToScore(h.minRank, g.province, seed.rankBands, yr));
+        expect(Math.abs(h.minScore - expectedScore)).toBeLessThanOrEqual(1);
+      }
+    }
+    for (const prov of ['SN', 'HN'] as const) {
+      for (const yr of [2025, 2026] as const) {
+        const rows = seed.rankBands
+          .filter((r) => r.province === prov && r.year === yr)
+          .sort((a, b) => b.score - a.score);
+        for (let i = 1; i < rows.length; i++) {
+          expect(rows[i].score).toBe(rows[i - 1].score - 1);
+          expect(rows[i].cumulativeRank).toBeGreaterThan(rows[i - 1].cumulativeRank);
+        }
+      }
+    }
+  });
+
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {
     expect(seed.candidates.length).toBe(2);
     expect(seed.majorGroups.filter((g) => g.province === 'SN').length).toBeGreaterThanOrEqual(22);

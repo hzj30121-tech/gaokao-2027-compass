@@ -220,7 +220,7 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
   return (
     <div className="space-y-5">
       {/* 1. 顶部 25/26 一分一段双年等位分精准换算台 */}
-      <div className="bg-white rounded-xl border border-indigo-200 p-5 space-y-4 shadow-xs">
+      <div className="bg-white/95 rounded-2xl border border-indigo-200/80 p-5 space-y-4 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -300,35 +300,35 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
 
         {/* 4 块核心等位分与全专业覆盖 KPI */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-3">
-            <div className="text-indigo-800 font-medium">
+          <div className="rounded-xl bg-gradient-to-br from-indigo-50 to-sky-50/70 border border-indigo-200 p-3.5 shadow-2xs">
+            <div className="text-indigo-800 font-semibold">
               目标省内位次（按 {mapping.baseYear} 表）
             </div>
-            <div className="text-2xl font-extrabold text-indigo-900 mt-1">
+            <div className="text-2xl font-extrabold text-indigo-950 mt-1 tabular-nums">
               {mapping.targetRank.toLocaleString()}{' '}
-              <span className="text-xs font-semibold">名</span>
+              <span className="text-xs font-semibold text-indigo-700">名</span>
             </div>
-            <div className="text-[11px] text-indigo-700 mt-0.5">
+            <div className="text-[11px] text-indigo-700 mt-0.5 tabular-nums">
               该分段同分密度约 {mapping.sameScoreCount} 人/分
             </div>
           </div>
 
-          <div className="rounded-xl bg-white border border-slate-200 p-3">
-            <div className="text-slate-600 font-medium">换算 2026 年等位分</div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-1">
-              {mapping.equivScore2026} <span className="text-xs font-semibold">分</span>
+          <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs">
+            <div className="text-slate-600 font-semibold">换算 2026 年等位分</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+              {mapping.equivScore2026} <span className="text-xs font-semibold text-slate-500">分</span>
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
+            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
               2026 直接考 {mapping.inputScore} 分 = {mapping.sameScoreRank2026.toLocaleString()} 名
             </div>
           </div>
 
-          <div className="rounded-xl bg-white border border-slate-200 p-3">
-            <div className="text-slate-600 font-medium">换算 2025 年等位分</div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-1">
-              {mapping.equivScore2025} <span className="text-xs font-semibold">分</span>
+          <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs">
+            <div className="text-slate-600 font-semibold">换算 2025 年等位分</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+              {mapping.equivScore2025} <span className="text-xs font-semibold text-slate-500">分</span>
             </div>
-            <div className="text-[11px] text-amber-700 font-medium mt-0.5">
+            <div className="text-[11px] text-amber-700 font-semibold mt-0.5 tabular-nums">
               同分漂移：{mapping.sameScoreRankDrift >= 0 ? '+' : ''}
               {mapping.sameScoreRankDrift.toLocaleString()} 名（等位差{' '}
               {mapping.equivScoreDelta >= 0 ? '+' : ''}
@@ -336,13 +336,13 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
-            <div className="text-emerald-800 font-medium">物理类全专业历史可录总览</div>
-            <div className="text-2xl font-extrabold text-emerald-900 mt-1">
+          <div className="rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50/70 border border-emerald-200 p-3.5 shadow-2xs">
+            <div className="text-emerald-800 font-semibold">物理类全专业历史可录总览</div>
+            <div className="text-2xl font-extrabold text-emerald-950 mt-1 tabular-nums">
               {summary.totalAdmissibleMajors}{' '}
-              <span className="text-xs font-semibold">个专业项可录</span>
+              <span className="text-xs font-semibold text-emerald-700">个专业项可录</span>
             </div>
-            <div className="text-[11px] text-emerald-800 mt-0.5">
+            <div className="text-[11px] text-emerald-800 mt-0.5 tabular-nums">
               覆盖 {summary.coveredDisciplinesCount}/12 学科门类 · 两年可录{' '}
               <strong>{summary.bothYearsAdmitCount}</strong> 个专业组
             </div>
@@ -594,9 +594,14 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
                           className={mm.isBlacklisted ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'}
                         >
                           <td className="py-2 px-3">
-                            <div className="font-bold text-slate-900">
-                              {opt.universityName}{' '}
+                            <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                              <span>{opt.universityName}</span>
                               <span className="text-indigo-700 font-semibold">{opt.groupCode}</span>
+                              {!opt.evaluation.group.isDemoData && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  ✓ 实录校准
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500 flex flex-wrap gap-1 mt-0.5">
                               <span>{mm.major.name}</span>
@@ -760,6 +765,15 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
                       {group.batchType !== '本科普通批' && (
                         <span className="text-xs px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-medium">
                           {group.batchType}
+                        </span>
+                      )}
+                      {!group.isDemoData ? (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          ✓ 25/26 实录投档校准
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+                          预演参考线
                         </span>
                       )}
                     </div>
