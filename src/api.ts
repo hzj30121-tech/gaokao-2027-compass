@@ -104,5 +104,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ csvText, mode }),
     }),
+  importMajorDetails: (csvText: string, mode: 'merge' | 'replace' = 'merge') =>
+    requestJson<ImportValidationResult<MajorGroup>>('/api/import/major-details', {
+      method: 'POST',
+      body: JSON.stringify({ csvText, mode }),
+    }),
   resetDemo: () => requestJson<{ ok: boolean }>('/api/reset-demo', { method: 'POST' }),
 };

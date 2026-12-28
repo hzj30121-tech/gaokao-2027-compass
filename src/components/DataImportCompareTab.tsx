@@ -34,7 +34,9 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   brochureReports,
   onDataChanged,
 }) => {
-  const [importKind, setImportKind] = useState<'major-groups' | 'rank-bands'>('major-groups');
+  const [importKind, setImportKind] = useState<'major-details' | 'major-groups' | 'rank-bands'>(
+    'major-details',
+  );
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [csvText, setCsvText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -88,6 +90,11 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
       if (importKind === 'rank-bands') {
         const res = await api.importRankBands(csvText);
         setStatusMsg(`成功校验并导入 ${res.acceptedRows.length} 条一分一段记录！`);
+      } else if (importKind === 'major-details') {
+        const res = await api.importMajorDetails(csvText, importMode);
+        setStatusMsg(
+          `成功校验并聚合导入 ${res.acceptedRows.length} 个专业组（共 ${res.totalRows} 条具体专业 25/26 实录明细）！`,
+        );
       } else {
         const res = await api.importMajorGroups(csvText, importMode);
         setStatusMsg(`成功校验并导入 ${res.acceptedRows.length} 条院校专业组数据！`);
@@ -247,12 +254,20 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
               下载一分一段模板
             </a>
             <a
+              href="/api/templates/major-detail"
+              download="major-detail-25-26-template.csv"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold"
+            >
+              <Download className="w-3.5 h-3.5" />
+              下载物理类逐专业明细模板（推荐）
+            </a>
+            <a
               href="/api/templates/major-group"
               download="major-group-template.csv"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
             >
               <Download className="w-3.5 h-3.5" />
-              下载专业组窄带模板
+              下载专业组模板
             </a>
             <button
               type="button"
@@ -266,8 +281,19 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-slate-700">导入类型：</span>
+            <button
+              type="button"
+              onClick={() => setImportKind('major-details')}
+              className={`px-2.5 py-1 rounded-lg border cursor-pointer ${
+                importKind === 'major-details'
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white text-slate-700 border-slate-300'
+              }`}
+            >
+              物理类逐专业 25/26 实录明细 CSV（推荐）
+            </button>
             <button
               type="button"
               onClick={() => setImportKind('major-groups')}
@@ -277,7 +303,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
                   : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              院校专业组及招生计划 CSV
+              院校专业组汇总 CSV
             </button>
             <button
               type="button"
@@ -292,7 +318,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             </button>
           </div>
 
-          {importKind === 'major-groups' && (
+          {importKind !== 'rank-bands' && (
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-700">写入模式：</span>
               <label className="inline-flex items-center gap-1 cursor-pointer">

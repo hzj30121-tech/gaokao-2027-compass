@@ -1,16 +1,24 @@
+import { ALL_DISCIPLINE_BUCKETS, classifyMajorDiscipline } from './disciplineCatalog';
 import { evaluateMajorGroup } from './purityAndFilter';
 import { mapScoreAcrossYears, rankToScore } from './rankConverter';
 import type {
   BenchmarkYear,
   CandidateProfile,
+  CrossSchoolMajorOption,
+  DisciplineBucket,
   GroupHistoricalMatch,
   GroupHistoryVerdict,
+  MajorCrossSchoolSummary,
   MajorGroup,
   MajorHistoricalMatch,
   MajorHistoryVerdict,
   RankBandEntry,
   ScoreLookupResult,
 } from './types';
+
+function normalizeMajorTitle(name: string): string {
+  return name.replace(/[（(].*?[）)]/g, '').trim();
+}
 
 function inferMajorHistoricalRanks(
   group: MajorGroup,
@@ -171,8 +179,11 @@ export function lookupHistoricalAdmissionsByScore(params: {
         c.startsWith(major.name),
       );
 
+      const discipline = classifyMajorDiscipline(major.name, major.category);
+
       return {
         major,
+        discipline,
         rank2026: r.rank2026,
         score2026,
         rank2025: r.rank2025,
@@ -246,6 +257,90 @@ export function lookupHistoricalAdmissionsByScore(params: {
     return a.evaluation.projectedMinRank - b.evaluation.projectedMinRank;
   });
 
+  // 聚合：物理类全 12 大学科门类统计 & 跨校具体专业横向索引
+  const disciplineMap = new Map<
+    DisciplineBucket,
+    { totalMajors: number; admissibleMajors: number; bothYearsSafeMajors: number }
+  >();
+  for (const b of ALL_DISCIPLINE_BUCKETS) {
+    disciplineMap.set(b, { totalMajors: 0, admissibleMajors: 0, bothYearsSafeMajors: 0 });
+  }
+
+  const majorBucketMap = new Map<string, { discipline: DisciplineBucket; options: CrossSchoolMajorOption[] }>();
+
+  for (const gm of matches) {
+    for (const mm of gm.majorMatches) {
+      const stat = disciplineMap.get(mm.discipline)!;
+      stat.totalMajors++;
+      const isAdmissible =
+        mm.verdict === '两年稳录该专业' || mm.verdict === '单年/压线可录该专业';
+      if (isAdmissible) stat.admissibleMajors++;
+      if (mm.verdict === '两年稳录该专业') stat.bothYearsSafeMajors++;
+
+      const normName = normalizeMajorTitle(mm.major.name);
+      const entry = majorBucketMap.get(normName) ?? {
+        discipline: mm.discipline,
+        options: [],
+      };
+      entry.options.push({
+        groupId: gm.group.id,
+        universityName: gm.group.universityName,
+        universityTiers: gm.group.universityTiers,
+        city: gm.group.city,
+        batchType: gm.group.batchType,
+        groupCode: gm.group.groupCode,
+        subjectReq: gm.group.subjectReq,
+        postgradRate: gm.group.postgradRate,
+        majorMatch: mm,
+        evaluation: gm.evaluation,
+      });
+      majorBucketMap.set(normName, entry);
+    }
+  }
+
+  const mVerdictOrder: Record<MajorHistoryVerdict, number> = {
+    两年稳录该专业: 0,
+    '单年/压线可录该专业': 1,
+    '过组线·该热门专业易被调剂': 2,
+    两年均未达线: 3,
+  };
+
+  const byMajorIndex: MajorCrossSchoolSummary[] = Array.from(majorBucketMap.entries())
+    .map(([normalizedMajorName, { discipline, options }]) => {
+      options.sort(
+        (a, b) =>
+          mVerdictOrder[a.majorMatch.verdict] - mVerdictOrder[b.majorMatch.verdict] ||
+          a.majorMatch.rank2026 - b.majorMatch.rank2026,
+      );
+      const bothYearsSafeSchools = options.filter(
+        (o) => o.majorMatch.verdict === '两年稳录该专业',
+      ).length;
+      const admissibleSchools = options.filter(
+        (o) =>
+          o.majorMatch.verdict === '两年稳录该专业' ||
+          o.majorMatch.verdict === '单年/压线可录该专业',
+      ).length;
+      return {
+        normalizedMajorName,
+        discipline,
+        totalSchools: options.length,
+        bothYearsSafeSchools,
+        admissibleSchools,
+        options,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.admissibleSchools - a.admissibleSchools ||
+        b.bothYearsSafeSchools - a.bothYearsSafeSchools ||
+        a.normalizedMajorName.localeCompare(b.normalizedMajorName, 'zh-CN'),
+    );
+
+  const disciplineStats = ALL_DISCIPLINE_BUCKETS.map((discipline) => ({
+    discipline,
+    ...disciplineMap.get(discipline)!,
+  }));
+
   return {
     mapping,
     summary: {
@@ -259,7 +354,11 @@ export function lookupHistoricalAdmissionsByScore(params: {
       tooHighCount: matches.filter((m) => m.verdict === '历史线偏高（需超常发挥）').length,
       totalAdmissibleMajors: matches.reduce((s, m) => s + m.admissibleMajorsCount, 0),
       totalSafeNonBlacklistMajors: matches.reduce((s, m) => s + m.safeNonBlacklistMajorsCount, 0),
+      coveredDisciplinesCount: disciplineStats.filter((d) => d.totalMajors > 0).length,
+      uniqueMajorNamesCount: byMajorIndex.length,
     },
+    disciplineStats,
     matches,
+    byMajorIndex,
   };
 }

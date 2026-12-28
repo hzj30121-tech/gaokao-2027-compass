@@ -257,3 +257,157 @@ export function validateMajorGroupRows(
     issues,
   };
 }
+
+/**
+ * 强 Schema 校验“物理类全专业逐校逐专业 25/26 历史实录明细”CSV，并自动聚合组装为 MajorGroup[]
+ * 适用于用户直接导入各省考试院或公开工具导出的完整数千条逐专业明细大表！
+ */
+export function validateMajorDetailRows(
+  rows: Record<string, string>[],
+): ImportValidationResult<MajorGroup> {
+  const issues: ImportValidationIssue[] = [];
+  const grouped = new Map<string, MajorGroup>();
+
+  rows.forEach((row, idx) => {
+    const rowNum = idx + 2;
+    const province = (row.province || '').trim().toUpperCase() as ProvinceCode;
+    const batchType = ((row.batchType || '本科普通批').trim() || '本科普通批') as BatchType;
+    const universityName = (row.universityName || '').trim();
+    const universityCode = (row.universityCode || universityName).trim();
+    const groupCode = (row.groupCode || '').trim();
+    const subjectReq = (row.subjectReq || '').trim() as SubjectRequirement;
+    const majorName = (row.majorName || '').trim();
+    const planCount = Number(row.planCount || 10);
+    const tuition = Number(row.tuition || 5500);
+    const minRank2026 = Number(row.minRank2026);
+    const minScore2026 = Number(row.minScore2026 || 0);
+    const minRank2025 = Number(row.minRank2025 || minRank2026);
+    const minScore2025 = Number(row.minScore2025 || 0);
+
+    let ok = true;
+    if (!VALID_PROVINCES.has(province)) {
+      issues.push({ row: rowNum, field: 'province', message: `省份须为 SN 或 HN` });
+      ok = false;
+    }
+    if (!VALID_BATCHES.has(batchType)) {
+      issues.push({ row: rowNum, field: 'batchType', message: `批次非法：${batchType}` });
+      ok = false;
+    }
+    if (!universityName || !groupCode || !majorName) {
+      issues.push({
+        row: rowNum,
+        field: 'universityName/groupCode/majorName',
+        message: '高校名称、专业组代号、具体专业名称均不能为空',
+      });
+      ok = false;
+    }
+    if (!VALID_SUBJECT_REQS.has(subjectReq)) {
+      issues.push({
+        row: rowNum,
+        field: 'subjectReq',
+        message: '选科要求须为 物理不限 / 物理+化学 / 物理+化学+生物 / 物理+生物',
+      });
+      ok = false;
+    }
+    if (!Number.isFinite(minRank2026) || minRank2026 <= 0) {
+      issues.push({ row: rowNum, field: 'minRank2026', message: '2026 专业最低位次必须 > 0' });
+      ok = false;
+    }
+    if (!ok) return;
+
+    const groupId = `${province}-${universityCode}-${groupCode}`;
+    const existing = grouped.get(groupId);
+    const majorItem = {
+      majorCode: (row.majorCode || `${groupCode}-M${(existing?.majors.length ?? 0) + 1}`).trim(),
+      name: majorName,
+      category: (row.category || '物理类专业').trim(),
+      planCount: Number.isFinite(planCount) && planCount > 0 ? Math.round(planCount) : 10,
+      tuition: Number.isFinite(tuition) && tuition >= 0 ? Math.round(tuition) : 5500,
+      studyYears: /临床|口腔|建筑|城乡规划|动物医学/.test(majorName) ? 5 : 4,
+      lastYearMinRank: Math.round(minRank2026),
+      lastYearMinScore: minScore2026 > 0 ? minScore2026 : undefined,
+      history2026Rank: Math.round(minRank2026),
+      history2026Score: minScore2026 > 0 ? minScore2026 : undefined,
+      history2025Rank: Number.isFinite(minRank2025) && minRank2025 > 0 ? Math.round(minRank2025) : Math.round(minRank2026),
+      history2025Score: minScore2025 > 0 ? minScore2025 : undefined,
+      employmentScore: 80,
+      postgradFriendly: 80,
+      tags: ['官方专业明细导入'],
+    };
+
+    if (!existing) {
+      const cityTierRaw = (row.cityTier || '省会/二线').trim();
+      const cityTier: MajorGroup['cityTier'] =
+        cityTierRaw === '一线' || cityTierRaw === '新一线' || cityTierRaw === '省会/二线'
+          ? cityTierRaw
+          : '其他';
+      grouped.set(groupId, {
+        id: groupId,
+        province,
+        batchType,
+        universityCode,
+        universityName,
+        universityTiers: (row.universityTiers || '普通本科')
+          .split(/[|;；,]/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+        city: (row.city || '未知').trim(),
+        provinceLocation: (row.provinceLocation || '').trim(),
+        cityTier,
+        postgradRate: Number(row.postgradRate || 12),
+        disciplineGrade: (row.disciplineGrade || 'B').trim(),
+        groupCode,
+        groupName: (row.groupName || `${universityName}${groupCode}`).trim(),
+        subjectReq,
+        currentYear: 2027,
+        currentPlanCount: majorItem.planCount,
+        majors: [majorItem],
+        history: [
+          {
+            year: 2026,
+            minScore: minScore2026 || 600,
+            minRank: majorItem.history2026Rank!,
+            planCount: majorItem.planCount,
+            majors: [majorName],
+            subjectReq,
+          },
+          {
+            year: 2025,
+            minScore: minScore2025 || 600,
+            minRank: majorItem.history2025Rank!,
+            planCount: majorItem.planCount,
+            majors: [majorName],
+            subjectReq,
+          },
+        ],
+        isDemoData: false,
+      });
+    } else {
+      existing.majors.push(majorItem);
+      existing.currentPlanCount += majorItem.planCount;
+      const h26 = existing.history.find((h) => h.year === 2026)!;
+      const h25 = existing.history.find((h) => h.year === 2025)!;
+      h26.planCount += majorItem.planCount;
+      h25.planCount += majorItem.planCount;
+      if (!h26.majors.includes(majorName)) h26.majors.push(majorName);
+      if (!h25.majors.includes(majorName)) h25.majors.push(majorName);
+      // 专业组最低投档位次 = 组内最大位次数值（最靠后的专业线）
+      if (majorItem.history2026Rank! > h26.minRank) {
+        h26.minRank = majorItem.history2026Rank!;
+        if (minScore2026 > 0) h26.minScore = minScore2026;
+      }
+      if (majorItem.history2025Rank! > h25.minRank) {
+        h25.minRank = majorItem.history2025Rank!;
+        if (minScore2025 > 0) h25.minScore = minScore2025;
+      }
+    }
+  });
+
+  const acceptedRows = Array.from(grouped.values());
+  return {
+    valid: issues.length === 0 && acceptedRows.length > 0,
+    totalRows: rows.length,
+    acceptedRows,
+    issues,
+  };
+}

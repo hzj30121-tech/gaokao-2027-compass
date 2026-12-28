@@ -381,6 +381,20 @@ export interface DualYearScoreMapping {
   equivScoreDelta: number;
 }
 
+export type DisciplineBucket =
+  | '工学·电子信息与计算机'
+  | '工学·电气自动化与能源'
+  | '工学·机械航空与交通'
+  | '工学·土建化材与生医'
+  | '医学（物化生核心）'
+  | '理学（数理化生统计）'
+  | '经济学（金融财税）'
+  | '管理学（会计信管工商）'
+  | '法学与政治社会'
+  | '教育学与师范'
+  | '农学与动物生命'
+  | '文学外语与新闻传播';
+
 export type MajorHistoryVerdict =
   | '两年稳录该专业'
   | '单年/压线可录该专业'
@@ -389,6 +403,7 @@ export type MajorHistoryVerdict =
 
 export interface MajorHistoricalMatch {
   major: MajorItem;
+  discipline: DisciplineBucket;
   rank2026: number;
   score2026: number;
   rank2025: number;
@@ -402,6 +417,28 @@ export interface MajorHistoricalMatch {
   isPreferred: boolean;
   hasMedicalConflict: boolean;
   hasSingleSubjectConflict: boolean;
+}
+
+export interface CrossSchoolMajorOption {
+  groupId: string;
+  universityName: string;
+  universityTiers: string[];
+  city: string;
+  batchType: BatchType;
+  groupCode: string;
+  subjectReq: SubjectRequirement;
+  postgradRate: number;
+  majorMatch: MajorHistoricalMatch;
+  evaluation: GroupEvaluation;
+}
+
+export interface MajorCrossSchoolSummary {
+  normalizedMajorName: string;
+  discipline: DisciplineBucket;
+  totalSchools: number;
+  bothYearsSafeSchools: number;
+  admissibleSchools: number;
+  options: CrossSchoolMajorOption[];
 }
 
 export type GroupHistoryVerdict =
@@ -439,6 +476,15 @@ export interface ScoreLookupResult {
     tooHighCount: number;
     totalAdmissibleMajors: number;
     totalSafeNonBlacklistMajors: number;
+    coveredDisciplinesCount: number;
+    uniqueMajorNamesCount: number;
   };
+  disciplineStats: Array<{
+    discipline: DisciplineBucket;
+    totalMajors: number;
+    admissibleMajors: number;
+    bothYearsSafeMajors: number;
+  }>;
   matches: GroupHistoricalMatch[];
+  byMajorIndex: MajorCrossSchoolSummary[];
 }

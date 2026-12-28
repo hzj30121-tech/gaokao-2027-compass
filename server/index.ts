@@ -1,6 +1,10 @@
 import cors from 'cors';
 import express from 'express';
-import { validateMajorGroupRows, validateRankBandRows } from '../shared/dataValidator';
+import {
+  validateMajorDetailRows,
+  validateMajorGroupRows,
+  validateRankBandRows,
+} from '../shared/dataValidator';
 import { lintPortfolio } from '../shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { PROVINCE_RULES } from '../shared/provinceRules';
@@ -17,6 +21,7 @@ import type {
 } from '../shared/types';
 import { runBrochureDueDiligence } from './brochureDueDiligence';
 import {
+  MAJOR_DETAIL_CSV_TEMPLATE,
   MAJOR_GROUP_CSV_TEMPLATE,
   parseDelimitedTable,
   RANK_BAND_CSV_TEMPLATE,
@@ -371,6 +376,12 @@ app.get('/api/templates/:kind', (req, res) => {
     res.send(RANK_BAND_CSV_TEMPLATE);
     return;
   }
+  if (kind === 'major-detail') {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="major-detail-25-26-template.csv"');
+    res.send(MAJOR_DETAIL_CSV_TEMPLATE);
+    return;
+  }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="major-group-template.csv"');
   res.send(MAJOR_GROUP_CSV_TEMPLATE);
@@ -424,6 +435,31 @@ app.post('/api/import/major-groups', (req, res) => {
       draft.majorGroups.push(...validation.acceptedRows);
     }
     draft.dataNotice = `已于 ${new Date().toLocaleDateString('zh-CN')} 成功导入 ${validation.acceptedRows.length} 条自定义院校专业组数据（已通过强 Schema 校验）。`;
+  });
+  res.json(validation);
+});
+
+app.post('/api/import/major-details', (req, res) => {
+  const { csvText, mode } = req.body as { csvText: string; mode?: 'merge' | 'replace' };
+  const parsed = parseDelimitedTable(csvText || '');
+  const validation = validateMajorDetailRows(parsed);
+  if (!validation.valid) {
+    res.status(400).json(validation);
+    return;
+  }
+  store.updateState((draft) => {
+    if (mode === 'replace') {
+      const provs = new Set(validation.acceptedRows.map((g) => g.province));
+      draft.majorGroups = [
+        ...draft.majorGroups.filter((g) => !provs.has(g.province)),
+        ...validation.acceptedRows,
+      ];
+    } else {
+      const incomingMap = new Map(validation.acceptedRows.map((g) => [g.id, g]));
+      draft.majorGroups = draft.majorGroups.filter((g) => !incomingMap.has(g.id));
+      draft.majorGroups.push(...validation.acceptedRows);
+    }
+    draft.dataNotice = `已于 ${new Date().toLocaleDateString('zh-CN')} 成功导入 ${validation.acceptedRows.length} 个院校专业组的逐专业 25/26 历史实录明细（共 ${validation.totalRows} 条专业记录）。`;
   });
   res.json(validation);
 });

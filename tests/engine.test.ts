@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { validateMajorGroupRows, validateRankBandRows } from '../shared/dataValidator';
+import {
+  validateMajorDetailRows,
+  validateMajorGroupRows,
+  validateRankBandRows,
+} from '../shared/dataValidator';
 import { analyzeGroupDiff } from '../shared/groupDiff';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { lintPortfolio } from '../shared/portfolioLinter';
@@ -224,6 +228,45 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(scuMatch.admittedGroup2026).toBe(true);
     const csMajor = scuMatch.majorMatches.find((mm) => mm.major.name.includes('计算机'))!;
     expect(csMajor.verdict).toBe('过组线·该热门专业易被调剂');
+  });
+
+  it('物理类全专业覆盖：陕/湘双省均完整覆盖全部 12 大学科门类，并支持跨校具体专业横向索引与逐专业明细 CSV 导入', () => {
+    const hnCand = seed.candidates.find((c) => c.province === 'HN')!;
+    const snRes = lookupHistoricalAdmissionsByScore({
+      inputScore: 633,
+      baseYear: 2026,
+      candidate: snCand,
+      groups: seed.majorGroups,
+      rankBands: seed.rankBands,
+    });
+    const hnRes = lookupHistoricalAdmissionsByScore({
+      inputScore: 637,
+      baseYear: 2026,
+      candidate: hnCand,
+      groups: seed.majorGroups,
+      rankBands: seed.rankBands,
+    });
+
+    // 陕西与湖南均覆盖物理类全部 12 大学科门类（工/医/理/经/管/法/教/农/文传外语）
+    expect(snRes.summary.coveredDisciplinesCount).toBe(12);
+    expect(hnRes.summary.coveredDisciplinesCount).toBe(12);
+    expect(snRes.summary.uniqueMajorNamesCount).toBeGreaterThanOrEqual(45);
+    expect(snRes.byMajorIndex.some((m) => m.normalizedMajorName === '金融学')).toBe(true);
+    expect(snRes.byMajorIndex.some((m) => m.normalizedMajorName === '法学')).toBe(true);
+    expect(snRes.byMajorIndex.some((m) => m.normalizedMajorName === '临床医学')).toBe(true);
+    expect(snRes.byMajorIndex.some((m) => m.normalizedMajorName === '动物医学')).toBe(true);
+
+    // 验证逐专业明细 CSV 聚合导入
+    const detailCsv = [
+      'province,batchType,universityCode,universityName,universityTiers,city,cityTier,postgradRate,groupCode,groupName,subjectReq,majorCode,majorName,category,planCount,tuition,minScore2026,minRank2026,minScore2025,minRank2025',
+      'SN,本科普通批,10034,中央财经大学,211|双一流,北京,一线,24.0,101组,金融财税组,物理不限,020301K,金融学,金融学类,12,5000,644,3750,641,3600',
+      'SN,本科普通批,10034,中央财经大学,211|双一流,北京,一线,24.0,101组,金融财税组,物理不限,020201K,财政学,财政学类,10,5000,641,4250,638,4050',
+    ].join('\n');
+    const parsedDetail = validateMajorDetailRows(parseDelimitedTable(detailCsv));
+    expect(parsedDetail.valid).toBe(true);
+    expect(parsedDetail.acceptedRows.length).toBe(1);
+    expect(parsedDetail.acceptedRows[0].majors.length).toBe(2);
+    expect(parsedDetail.acceptedRows[0].history.find((h) => h.year === 2026)!.minRank).toBe(4250);
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {

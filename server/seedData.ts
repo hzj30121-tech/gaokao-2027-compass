@@ -9,6 +9,7 @@ import type {
   ProvinceCode,
   RankBandEntry,
 } from '../shared/types';
+import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
 import type { WorkspaceState } from './store';
 
 /**
@@ -1616,7 +1617,10 @@ export function createInitialSeedState(): WorkspaceState {
     ...buildOfficialAnchoredRankTable('HN', 2025),
     ...buildOfficialAnchoredRankTable('HN', 2026),
   ];
-  const majorGroups = calibrateGroupsWithDualYearTables(buildSeedMajorGroups(), rankBands);
+  const majorGroups = calibrateGroupsWithDualYearTables(
+    [...buildSeedMajorGroups(), ...buildFullDisciplineMajorGroups()],
+    rankBands,
+  );
 
   const snCandidate: CandidateProfile = {
     id: 'cand-sn-2027',
@@ -1724,9 +1728,9 @@ export function createInitialSeedState(): WorkspaceState {
   }
 
   return {
-    version: 3,
+    version: 4,
     dataNotice:
-      '已接入【2025 & 2026 陕西/湖南物理类官方锚点双年一分一段表】，支持任意分数精确等位分互转与“25/26 两年历史可录具体院校及专业”逐项核验；院校与专业分数线当前为校准预演库，2027 年 6 月出分后可在「数据中心」一键导入官方完整 CSV 覆盖。',
+      '已接入【2025 & 2026 陕西/湖南物理类官方锚点双年一分一段表】并覆盖【物理类全部 12 大学科门类、70+ 主流具体专业】（含工科/医学/理学/经管/法学/师范/农学/文传外语），支持“按院校”与“按具体专业横向查校”双视图；2027 年 6 月可在「数据中心」一键导入完整官方逐专业 CSV 扩容。',
     rankBands,
     majorGroups,
     candidates,

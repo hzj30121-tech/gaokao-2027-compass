@@ -98,6 +98,15 @@ export const MAJOR_GROUP_CSV_TEMPLATE =
   '\uFEFF' +
   [
     'province,batchType,universityCode,universityName,universityTiers,city,provinceLocation,cityTier,postgradRate,disciplineGrade,groupCode,groupName,subjectReq,currentYear,currentPlanCount,lastYear,lastMinScore,lastMinRank,lastPlanCount,lastMajors,currentMajors,tuition,oldGaokaoRefRank',
-    'SN,本科普通批,10701,西安电子科技大学,211|双一流|行业特色,西安,陕西,新一线,24.5,A+,102组,电子信息与计算机核心组,物理+化学,2027,180,2026,624,9100,175,计算机科学与技术|电子信息工程|通信工程|人工智能,计算机科学与技术|电子信息工程|通信工程|人工智能|微电子科学与工程,6600,8800',
-    'HN,本科普通批,10533,中南大学,985|211|双一流,长沙,湖南,新一线,27.0,A,105组,湘雅临床与理工交叉组,物理+化学+生物,2027,120,2026,629,7600,115,临床医学|口腔医学|生物医学工程,临床医学|口腔医学|生物医学工程|基础医学,7800,',
+    'SN,本科普通批,10701,西安电子科技大学,211|双一流|行业特色,西安,陕西,新一线,24.5,A+,102组,电子信息与计算机核心组,物理+化学,2027,180,2026,627,5850,175,计算机科学与技术|电子信息工程|通信工程|人工智能,计算机科学与技术|电子信息工程|通信工程|人工智能|微电子科学与工程,6600,5800',
+    'HN,本科普通批,10533,中南大学,985|211|双一流,长沙,湖南,新一线,27.0,A,107组,湘雅临床与口腔医学组,物理+化学+生物,2027,160,2026,637,5750,155,临床医学|口腔医学|基础医学,临床医学|口腔医学|临床医学（5+3一体化）,7800,',
+  ].join('\r\n');
+
+export const MAJOR_DETAIL_CSV_TEMPLATE =
+  '\uFEFF' +
+  [
+    'province,batchType,universityCode,universityName,universityTiers,city,cityTier,postgradRate,groupCode,groupName,subjectReq,majorCode,majorName,category,planCount,tuition,minScore2026,minRank2026,minScore2025,minRank2025',
+    'SN,本科普通批,10034,中央财经大学,211|双一流,北京,一线,24.0,101组,金融精算财税组,物理不限,020301K,金融学,金融学类,12,5000,644,3750,641,3600',
+    'SN,本科普通批,10034,中央财经大学,211|双一流,北京,一线,24.0,101组,金融精算财税组,物理不限,020201K,财政学,财政学类,10,5000,641,4250,638,4050',
+    'HN,本科普通批,10053,中国政法大学,211|双一流,北京,一线,25.6,102组,法学与知识产权组,物理不限,030101K,法学,法学类,20,5000,645,4050,639,3920',
   ].join('\r\n');
