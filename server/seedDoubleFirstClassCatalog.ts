@@ -49,13 +49,13 @@ export const ALL_147_DOUBLE_FIRST_CLASS: DoubleFirstClassSeedEntry[] = [
   },
   {
     code: '10002', name: '中国人民大学', tierType: '985', city: '北京', provinceLocation: '北京', cityTier: '一线',
-    postgradRate: 42.0, grade: 'A+', subjectReq: '物理不限', groupCode: '101组', groupName: '金融法学与人工智能理科试验班',
+    postgradRate: 42.0, grade: 'A+', subjectReq: '物理不限', groupCode: '101组', groupName: '金融法学与经管统计顶尖组（物理不限）',
     snRank26: 520, hnRank26: 580, planSN: 36, planHN: 40, tuition: 5000,
     majors: [
       { name: '金融学', category: '金融学类', emp: 97, pg: 96 },
       { name: '法学', category: '法学类', emp: 96, pg: 96 },
       { name: '统计学', category: '统计学类', emp: 96, pg: 97 },
-      { name: '计算机科学与技术', category: '计算机类', emp: 95, pg: 95 },
+      { name: '经济学', category: '经济学类', emp: 95, pg: 96 },
     ],
   },
   {
@@ -1621,7 +1621,7 @@ export function buildMissingDoubleFirstClassGroups(
             year: 2026,
             minScore: 600, // 将由 calibrateGroupsWithDualYearTables 严格按 2026 官方锚点一分一段表自动校准
             minRank: rank26,
-            planCount: Math.max(2, totalPlan - 2),
+            planCount: Math.max(4, Math.round(totalPlan * 0.96)),
             majors: majorNames,
             subjectReq: entry.subjectReq,
           },
@@ -1629,7 +1629,7 @@ export function buildMissingDoubleFirstClassGroups(
             year: 2025,
             minScore: 600, // 将由 calibrateGroupsWithDualYearTables 严格按 2025 官方锚点一分一段表自动校准
             minRank: rank25,
-            planCount: Math.max(2, totalPlan - 3),
+            planCount: Math.max(4, Math.round(totalPlan * 0.94)),
             majors: majorNames,
             subjectReq: entry.subjectReq,
           },

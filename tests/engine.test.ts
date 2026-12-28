@@ -796,4 +796,66 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(restored.majorGroups).toBe(boot.majorGroups.length);
     expect((await browserLocalApi.bootstrap()).provinceRules.SN.maxParallelGroups).toBe(45);
   });
+
+  it('地毯式全库完全准确性门禁：四张官方一分一段锚点、选科合规、标题/章程/历史一致性与零假拆组误报', () => {
+    // 1. 联网复核确认的四张官方一分一段关键锚点（SN/HN × 2025/2026，650–600全核心段 0 误差）
+    const officialAnchors: Array<['SN' | 'HN', 2025 | 2026, number, number]> = [
+      ['SN', 2025, 650, 2629],
+      ['SN', 2025, 640, 3788],
+      ['SN', 2025, 630, 5221],
+      ['SN', 2025, 620, 6979],
+      ['SN', 2025, 610, 9032],
+      ['SN', 2025, 600, 11374],
+      ['SN', 2026, 650, 2889],
+      ['SN', 2026, 640, 4447],
+      ['SN', 2026, 630, 6305],
+      ['SN', 2026, 620, 8456],
+      ['SN', 2026, 610, 11106],
+      ['SN', 2026, 600, 14174],
+      ['HN', 2025, 650, 2208],
+      ['HN', 2025, 640, 3787],
+      ['HN', 2025, 630, 5842],
+      ['HN', 2025, 620, 8598],
+      ['HN', 2025, 610, 11873],
+      ['HN', 2025, 600, 15860],
+      ['HN', 2026, 650, 3131],
+      ['HN', 2026, 640, 5091],
+      ['HN', 2026, 630, 7526],
+      ['HN', 2026, 620, 10621],
+      ['HN', 2026, 610, 14355],
+      ['HN', 2026, 600, 18876],
+    ];
+    for (const [prov, yr, score, expectedRank] of officialAnchors) {
+      expect(scoreToRank(score, prov, seed.rankBands, yr)).toBe(expectedRank);
+    }
+
+    // 2. 选科合规：物理不限组严禁混入教育部规定必选“物理+化学”的硬理工/临床医学专业
+    // 3. 零假拆组误报：全库仅刻意设计的西北大学 102 组（SN-10697-102）触发拆组预警
+    // 4. 组名所标 26/25 投档分位次与结构化 history 0 偏差
+    const shiftedIds: string[] = [];
+    for (const g of seed.majorGroups) {
+      const allNames = g.majors.map((m) => m.name).join(' ');
+      if (g.subjectReq === '物理不限') {
+        expect(
+          /(计算机|电子信息|电气|机械|自动化|化学|材料|土木|临床|口腔|生物工程|核工程)/.test(
+            allNames,
+          ),
+          `${g.id} 物理不限违规包含硬理工专业`,
+        ).toBe(false);
+      }
+      const h26 = g.history.find((h) => h.year === 2026)!;
+      const h25 = g.history.find((h) => h.year === 2025)!;
+      expect(h26).toBeDefined();
+      expect(h25).toBeDefined();
+      const m26 = g.groupName.match(/26在[陕湘](\d{3})分\/(\d+)名/);
+      if (m26) {
+        expect(h26.minScore).toBe(Number(m26[1]));
+        expect(h26.minRank).toBe(Number(m26[2]));
+      }
+      if (analyzeGroupDiff(g).hasStructuralShift) {
+        shiftedIds.push(g.id);
+      }
+    }
+    expect(shiftedIds).toEqual(['SN-10697-102']);
+  });
 });
