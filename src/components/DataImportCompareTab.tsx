@@ -11,6 +11,7 @@ import {
 import { lintPortfolio } from '@shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
 import type {
+  BrochureAuditReport,
   CandidateProfile,
   GroupEvaluation,
   ImportValidationIssue,
@@ -22,6 +23,7 @@ interface DataImportCompareTabProps {
   candidate: CandidateProfile;
   plans: PortfolioPlan[];
   evaluationMap: Map<string, GroupEvaluation>;
+  brochureReports: Record<string, BrochureAuditReport>;
   onDataChanged: () => void;
 }
 
@@ -29,6 +31,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   candidate,
   plans,
   evaluationMap,
+  brochureReports,
   onDataChanged,
 }) => {
   const [importKind, setImportKind] = useState<'major-groups' | 'rank-bands'>('major-groups');
@@ -42,7 +45,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   const comparisonRows = useMemo(() => {
     return plans.map((plan) => {
       const sim = runPortfolioMonteCarlo(plan.slots, evaluationMap, candidate, 2500);
-      const issues = lintPortfolio(plan.slots, evaluationMap, candidate, sim);
+      const issues = lintPortfolio(plan.slots, evaluationMap, candidate, sim, brochureReports);
       const evals = plan.slots
         .map((s) => evaluationMap.get(s.groupId))
         .filter((e): e is GroupEvaluation => Boolean(e));
@@ -66,7 +69,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
         avgPrestige,
       };
     });
-  }, [plans, evaluationMap, candidate]);
+  }, [plans, evaluationMap, candidate, brochureReports]);
 
   const handleFilePick = (file: File | undefined) => {
     if (!file) return;

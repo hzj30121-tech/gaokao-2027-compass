@@ -5,9 +5,11 @@ import { lintPortfolio } from '../shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { PROVINCE_RULES } from '../shared/provinceRules';
 import { evaluateMajorGroup, generateRecommendedSlots } from '../shared/purityAndFilter';
+import { generateEliteStrategySlots } from '../shared/rankBandStrategy';
 import { scoreToRank } from '../shared/rankConverter';
 import type {
   CandidateProfile,
+  EliteStrategyPreset,
   LlmSettings,
   PortfolioPlan,
   PortfolioSlot,
@@ -42,12 +44,30 @@ app.get('/api/bootstrap', (_req, res) => {
     candidates: state.candidates,
     plans: state.plans,
     brochureReports: state.brochureReports,
+    completedMilestones: state.completedMilestones ?? [],
     llmSettings: {
       ...state.llmSettings,
       apiKey: state.llmSettings.apiKey ? '••••••••' : '',
       hasApiKey: Boolean(state.llmSettings.apiKey),
     },
   });
+});
+
+app.put('/api/timeline/toggle', (req, res) => {
+  const { milestoneId } = req.body as { milestoneId: string };
+  if (!milestoneId) {
+    res.status(400).json({ error: 'milestoneId 不能为空' });
+    return;
+  }
+  const next = store.updateState((draft) => {
+    const list = draft.completedMilestones ?? [];
+    if (list.includes(milestoneId)) {
+      draft.completedMilestones = list.filter((id) => id !== milestoneId);
+    } else {
+      draft.completedMilestones = [...list, milestoneId];
+    }
+  });
+  res.json({ completedMilestones: next.completedMilestones });
 });
 
 app.put('/api/candidates/:id', (req, res) => {
@@ -209,6 +229,36 @@ app.post('/api/plans/generate', (req, res) => {
   res.status(201).json(newPlan);
 });
 
+app.post('/api/plans/generate-elite', (req, res) => {
+  const { candidateId, preset, maxSlots } = req.body as {
+    candidateId: string;
+    preset: EliteStrategyPreset;
+    maxSlots?: number;
+  };
+  const state = store.getState();
+  const cand = state.candidates.find((c) => c.id === candidateId);
+  if (!cand) {
+    res.status(404).json({ error: '考生不存在' });
+    return;
+  }
+  const evals = state.majorGroups
+    .filter((g) => g.province === cand.province)
+    .map((g) => evaluateMajorGroup(g, cand));
+  const slots = generateEliteStrategySlots(evals, preset, cand, maxSlots || 15);
+  const newPlan: PortfolioPlan = {
+    id: `plan-elite-${cand.id}-${Date.now()}`,
+    candidateId: cand.id,
+    name: `${preset}（${cand.scenarios[cand.activeScenario].rank.toLocaleString()}名）`,
+    strategyPreset: preset,
+    slots,
+    updatedAt: new Date().toISOString(),
+  };
+  store.updateState((draft) => {
+    draft.plans.push(newPlan);
+  });
+  res.status(201).json(newPlan);
+});
+
 app.post('/api/simulate', (req, res) => {
   const { candidateId, slots, iterations } = req.body as {
     candidateId: string;
@@ -229,8 +279,43 @@ app.post('/api/simulate', (req, res) => {
     cand,
     Math.min(10000, Math.max(500, iterations || 4000)),
   );
-  const lintIssues = lintPortfolio(slots, evalMap, cand, simulation);
+  const lintIssues = lintPortfolio(slots, evalMap, cand, simulation, state.brochureReports);
   res.json({ simulation, lintIssues });
+});
+
+app.post('/api/brochure/batch-audit', async (req, res) => {
+  const { groupIds } = req.body as { groupIds: string[] };
+  if (!Array.isArray(groupIds) || groupIds.length === 0) {
+    res.status(400).json({ error: 'groupIds 不能为空' });
+    return;
+  }
+  const state = store.getState();
+  const auditedIds: string[] = [];
+  const skippedIds: string[] = [];
+
+  for (const gid of groupIds) {
+    const group = state.majorGroups.find((g) => g.id === gid);
+    if (!group || !group.brochureText || group.brochureText.trim().length < 10) {
+      skippedIds.push(gid);
+      continue;
+    }
+    const report = await runBrochureDueDiligence(
+      group.universityName,
+      group.brochureText,
+      state.llmSettings,
+      group.id,
+    );
+    store.updateState((draft) => {
+      draft.brochureReports[group.id] = report;
+    });
+    auditedIds.push(group.id);
+  }
+
+  res.json({
+    auditedCount: auditedIds.length,
+    skippedCount: skippedIds.length,
+    brochureReports: store.getState().brochureReports,
+  });
 });
 
 app.post('/api/brochure/audit', async (req, res) => {

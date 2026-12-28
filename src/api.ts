@@ -1,6 +1,7 @@
 import type {
   BrochureAuditReport,
   CandidateProfile,
+  EliteStrategyPreset,
   ImportValidationResult,
   LintIssue,
   LlmSettings,
@@ -21,6 +22,7 @@ export interface BootstrapPayload {
   candidates: CandidateProfile[];
   plans: PortfolioPlan[];
   brochureReports: Record<string, BrochureAuditReport>;
+  completedMilestones: string[];
   llmSettings: LlmSettings & { hasApiKey?: boolean };
 }
 
@@ -57,6 +59,25 @@ export const api = {
     requestJson<PortfolioPlan>('/api/plans/generate', {
       method: 'POST',
       body: JSON.stringify({ candidateId, preset, maxSlots: 12 }),
+    }),
+  generateElitePlan: (candidateId: string, preset: EliteStrategyPreset, maxSlots = 15) =>
+    requestJson<PortfolioPlan>('/api/plans/generate-elite', {
+      method: 'POST',
+      body: JSON.stringify({ candidateId, preset, maxSlots }),
+    }),
+  toggleMilestone: (milestoneId: string) =>
+    requestJson<{ completedMilestones: string[] }>('/api/timeline/toggle', {
+      method: 'PUT',
+      body: JSON.stringify({ milestoneId }),
+    }),
+  batchAuditBrochures: (groupIds: string[]) =>
+    requestJson<{
+      auditedCount: number;
+      skippedCount: number;
+      brochureReports: Record<string, BrochureAuditReport>;
+    }>('/api/brochure/batch-audit', {
+      method: 'POST',
+      body: JSON.stringify({ groupIds }),
     }),
   simulate: (candidateId: string, slots: PortfolioSlot[], iterations = 4000) =>
     requestJson<{ simulation: MonteCarloResult; lintIssues: LintIssue[] }>('/api/simulate', {

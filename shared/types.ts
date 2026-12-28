@@ -134,13 +134,68 @@ export interface PortfolioSlot {
   userNote?: string;
 }
 
+export type EliteStrategyPreset =
+  | '均衡攻守流'
+  | '985保研名校流'
+  | '核心工科就业流'
+  | '医学体制稳健流';
+
 export interface PortfolioPlan {
   id: string;
   candidateId: string;
   name: string;
-  strategyPreset: '名校优先' | '专业优先' | '均衡策略' | '自定义';
+  strategyPreset:
+    | '名校优先'
+    | '专业优先'
+    | '均衡策略'
+    | EliteStrategyPreset
+    | '自定义';
   slots: PortfolioSlot[];
   updatedAt: string;
+}
+
+export type TimelineTrack =
+  | '全员必做'
+  | '强基计划'
+  | '综合评价与专项'
+  | '提前批（军校/公师）'
+  | '普通本科批志愿';
+
+export interface TimelineMilestone {
+  id: string;
+  month: 1 | 2 | 3 | 4 | 5 | 6;
+  dateWindow: string;
+  title: string;
+  track: TimelineTrack;
+  provinces: ProvinceCode[];
+  priority: 'critical' | 'high' | 'normal';
+  /** 对 3000-10000 位次物化生考生的核心意义 */
+  whyItMatters: string;
+  actionChecklist: string[];
+  lockWarning?: string;
+}
+
+export interface RankSubBandProfile {
+  bandKey: 'top_985' | 'mid_985_top_211' | 'strong_211_arbitrage' | 'outside_band';
+  label: string;
+  rankRangeText: string;
+  coreDilemma: string;
+  recommendedGradient: {
+    rushCount: number;
+    stableCount: number;
+    safeCount: number;
+    floorCount: number;
+    rushRankRange: [number, number];
+    stableRankRange: [number, number];
+    safeRankRange: [number, number];
+    floorRankRange: [number, number];
+  };
+  pathwayAdvice: Array<{
+    track: string;
+    fitLevel: '强推荐' | '可尝试' | '谨慎评估';
+    summary: string;
+  }>;
+  topTraps: string[];
 }
 
 export interface GroupDiffReport {

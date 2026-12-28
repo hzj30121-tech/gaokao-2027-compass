@@ -11,8 +11,10 @@ import {
   ChevronUp,
   ArrowUpDown,
   Activity,
+  FileSearch,
 } from 'lucide-react';
 import type {
+  EliteStrategyPreset,
   GroupEvaluation,
   LintIssue,
   MonteCarloResult,
@@ -28,9 +30,12 @@ interface PortfolioSandboxTabProps {
   evaluationMap: Map<string, GroupEvaluation>;
   simulation: MonteCarloResult | null;
   lintIssues: LintIssue[];
+  auditedBrochureCount: number;
+  batchAuditing: boolean;
   onSelectPlan: (id: string) => void;
   onUpdateSlots: (slots: PortfolioSlot[]) => void;
-  onGeneratePreset: (preset: '均衡策略' | '名校优先' | '专业优先') => void;
+  onGenerateElitePreset: (preset: EliteStrategyPreset) => void;
+  onBatchAuditBrochures: () => void;
 }
 
 export const PortfolioSandboxTab: React.FC<PortfolioSandboxTabProps> = ({
@@ -40,9 +45,12 @@ export const PortfolioSandboxTab: React.FC<PortfolioSandboxTabProps> = ({
   evaluationMap,
   simulation,
   lintIssues,
+  auditedBrochureCount,
+  batchAuditing,
   onSelectPlan,
   onUpdateSlots,
-  onGeneratePreset,
+  onGenerateElitePreset,
+  onBatchAuditBrochures,
 }) => {
   const [expandedSlotId, setExpandedSlotId] = useState<string | null>(null);
 
@@ -114,26 +122,43 @@ export const PortfolioSandboxTab: React.FC<PortfolioSandboxTabProps> = ({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={sortByRankAntiInversion}
-              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-              按预测位次重排（消倒挂）
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={batchAuditing || slots.length === 0}
+                onClick={onBatchAuditBrochures}
+                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer"
+                title="方案C闭环：对本表内所有自带招生章程的高校批量尽调，并将已核验高风险暗坑自动同步至右侧 Linter"
+              >
+                <FileSearch className="w-3.5 h-3.5" />
+                {batchAuditing
+                  ? '批量章程排雷中...'
+                  : `一键批量章程排雷（已联动 ${auditedBrochureCount} 组）`}
+              </button>
+
+              <button
+                type="button"
+                onClick={sortByRankAntiInversion}
+                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                按预测位次重排（消倒挂）
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
             <span className="text-slate-500 inline-flex items-center gap-1">
               <Wand2 className="w-3.5 h-3.5 text-indigo-600" />
-              按当前模考档位一键生成新方案：
+              3000-10000 优选流派一键生成：
             </span>
-            {(['均衡策略', '名校优先', '专业优先'] as const).map((preset) => (
+            {(
+              ['均衡攻守流', '985保研名校流', '核心工科就业流', '医学体制稳健流'] as const
+            ).map((preset) => (
               <button
                 key={preset}
                 type="button"
-                onClick={() => onGeneratePreset(preset)}
+                onClick={() => onGenerateElitePreset(preset)}
                 className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-medium cursor-pointer"
               >
                 + {preset}

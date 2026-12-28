@@ -4,7 +4,12 @@ import { analyzeGroupDiff } from '../shared/groupDiff';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { lintPortfolio } from '../shared/portfolioLinter';
 import { evaluateMajorGroup } from '../shared/purityAndFilter';
+import {
+  analyzeEliteRankStrategy,
+  generateEliteStrategySlots,
+} from '../shared/rankBandStrategy';
 import { rankToScore, scoreToRank } from '../shared/rankConverter';
+import { BATCH_LOCK_CHAIN, filterTimeline } from '../shared/timeline2027';
 import {
   runDeterministicBrochureAudit,
   verifyQuoteInSource,
@@ -126,17 +131,64 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(fakeCheck.verified).toBe(false);
   });
 
-  it('陕/湘双省全量演示数据端到端一致性：所有预置专业组、考生与 3 套初始方案均无异常', () => {
+  it('2027年1-6月作战时间轴：覆盖全部6个月份与强基/综评/提前批/普通批关键锁档链路', () => {
+    const snItems = filterTimeline('SN', '全部');
+    const hnItems = filterTimeline('HN', '全部');
+    const months = new Set(snItems.map((m) => m.month));
+    expect(months.size).toBe(6);
+    expect(hnItems.length).toBeGreaterThanOrEqual(12);
+    expect(BATCH_LOCK_CHAIN.length).toBe(3);
+    expect(snItems.some((m) => m.track === '强基计划' && m.month === 4)).toBe(true);
+    expect(snItems.some((m) => m.track === '提前批（军校/公师）' && m.month === 6)).toBe(true);
+  });
+
+  it('3000-10000 位次优选策略引擎：三子带精准分流，且 4 套流派生成结果严格按位次无倒挂', () => {
+    expect(analyzeEliteRankStrategy('SN', 3400).bandKey).toBe('top_985');
+    expect(analyzeEliteRankStrategy('SN', 5800).bandKey).toBe('mid_985_top_211');
+    expect(analyzeEliteRankStrategy('HN', 9200).bandKey).toBe('strong_211_arbitrage');
+
+    const evals = snGroups.map((g) => evaluateMajorGroup(g, snCand));
+    const evalMap = new Map(evals.map((e) => [e.group.id, e]));
+    const presets = ['均衡攻守流', '985保研名校流', '核心工科就业流', '医学体制稳健流'] as const;
+
+    for (const preset of presets) {
+      const slots = generateEliteStrategySlots(evals, preset, snCand, 12);
+      expect(slots.length).toBeGreaterThanOrEqual(6);
+      for (let i = 1; i < slots.length; i++) {
+        const prevRank = evalMap.get(slots[i - 1].groupId)!.projectedMinRank;
+        const currRank = evalMap.get(slots[i].groupId)!.projectedMinRank;
+        expect(currRank).toBeGreaterThanOrEqual(prevRank);
+      }
+    }
+  });
+
+  it('方案 C 闭环联动：AI 章程尽调高风险已核验条款自动反哺触发志愿沙盘 Linter 告警', () => {
+    const xidianCoop = snGroups.find((g) => g.id === 'SN-10701-109')!;
+    const report = runDeterministicBrochureAudit(
+      xidianCoop.universityName,
+      xidianCoop.brochureText!,
+      xidianCoop.id,
+    );
+    const evalMap = new Map(snGroups.map((g) => [g.id, evaluateMajorGroup(g, snCand)]));
+    const slots = [
+      { order: 1, groupId: xidianCoop.id, majorOrder: ['080703H'], obeyAdjustment: true },
+    ];
+    const sim = runPortfolioMonteCarlo(slots, evalMap, snCand, 1000);
+    const issues = lintPortfolio(slots, evalMap, snCand, sim, { [xidianCoop.id]: report });
+    expect(issues.some((i) => i.code === 'BROCHURE_HIGH_RISK_CLAUSE')).toBe(true);
+  });
+
+  it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {
     expect(seed.candidates.length).toBe(2);
-    expect(seed.majorGroups.filter((g) => g.province === 'SN').length).toBeGreaterThanOrEqual(14);
-    expect(seed.majorGroups.filter((g) => g.province === 'HN').length).toBeGreaterThanOrEqual(8);
-    expect(seed.plans.length).toBe(6);
+    expect(seed.majorGroups.filter((g) => g.province === 'SN').length).toBeGreaterThanOrEqual(22);
+    expect(seed.majorGroups.filter((g) => g.province === 'HN').length).toBeGreaterThanOrEqual(14);
+    expect(seed.plans.length).toBe(8);
 
     for (const cand of seed.candidates) {
       const groups = seed.majorGroups.filter((g) => g.province === cand.province);
       const evalMap = new Map(groups.map((g) => [g.id, evaluateMajorGroup(g, cand)]));
       const candPlans = seed.plans.filter((p) => p.candidateId === cand.id);
-      expect(candPlans.length).toBe(3);
+      expect(candPlans.length).toBe(4);
       for (const plan of candPlans) {
         const sim = runPortfolioMonteCarlo(plan.slots, evalMap, cand, 1000);
         const issues = lintPortfolio(plan.slots, evalMap, cand, sim);

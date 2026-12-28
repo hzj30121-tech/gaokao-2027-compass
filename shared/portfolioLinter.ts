@@ -1,5 +1,6 @@
 import { PROVINCE_RULES } from './provinceRules';
 import type {
+  BrochureAuditReport,
   CandidateProfile,
   GroupEvaluation,
   LintIssue,
@@ -9,13 +10,15 @@ import type {
 
 /**
  * 志愿表 Linter 静态排雷审计器（航空/医疗 Checklist 思维）
- * 强制拦截：选科不符、梯度倒挂、保底断层、不服从调剂高危退档、毒丸专业组调剂风险、体检/单科受限、高学费预警、陕西拆组失真警告
+ * 强制拦截：选科不符、梯度倒挂、保底断层、不服从调剂高危退档、毒丸专业组调剂风险、体检/单科受限、高学费预警、陕西拆组失真警告、
+ * 以及方案 C 闭环联动：AI 招生章程尽调室检出的高风险已核验暗坑！
  */
 export function lintPortfolio(
   slots: PortfolioSlot[],
   evaluationMap: Map<string, GroupEvaluation>,
   candidate: CandidateProfile,
   simResult: MonteCarloResult,
+  brochureReports?: Record<string, BrochureAuditReport>,
 ): LintIssue[] {
   const issues: LintIssue[] = [];
   const rule = PROVINCE_RULES[candidate.province];
@@ -216,6 +219,41 @@ export function lintPortfolio(
         detail: ev.diffReport.warnings.join(' '),
         suggestion: '该组不宜作为核心“保底”志愿，建议放在“冲/稳”区间，并前往“专业组 Diff 审计台”核查具体专业变化。',
       });
+    }
+
+    // 方案 C 闭环联动：读取 AI 章程尽调室已核验的高风险条款，自动反哺 Linter 红黄灯！
+    if (brochureReports) {
+      const report =
+        brochureReports[slot.groupId] ??
+        brochureReports[`custom-${ev.group.universityName}`];
+      if (report) {
+        const verifiedHigh = report.findings.filter(
+          (f) => f.quoteVerified && f.severity === 'high',
+        );
+        if (verifiedHigh.length > 0) {
+          const cats = Array.from(new Set(verifiedHigh.map((f) => f.category))).join('、');
+          const hasHardRisk = verifiedHigh.some(
+            (f) =>
+              (f.category === '体检与身体条件' && candidate.medicalFlags.length > 0) ||
+              f.category === '单科成绩限制' ||
+              (f.category === '学费与合作办学' && ev.blockedByTuition),
+          );
+          issues.push({
+            id: `brochure-${slot.order}`,
+            code: 'BROCHURE_HIGH_RISK_CLAUSE',
+            severity: hasHardRisk ? 'error' : 'warning',
+            slotOrder: slot.order,
+            groupId: slot.groupId,
+            title: `第 ${slot.order} 志愿章程尽调检出 ${verifiedHigh.length} 项高风险条款（${cats}）`,
+            detail: verifiedHigh
+              .slice(0, 2)
+              .map((f) => `【${f.category}】${f.quote}`)
+              .join(' ｜ '),
+            suggestion:
+              '已通过原文逐字验真！请逐条核对考生体检/单科/学费条件是否满足，前往「方案C章程尽调室」查看高亮原文。',
+          });
+        }
+      }
     }
   }
 

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
+  Target,
   Compass,
   Layers,
   GitCompareArrows,
@@ -10,8 +12,10 @@ import {
 import { lintPortfolio } from '@shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
 import { evaluateMajorGroup } from '@shared/purityAndFilter';
+import { filterTimeline } from '@shared/timeline2027';
 import type {
   CandidateProfile,
+  EliteStrategyPreset,
   GroupEvaluation,
   MajorGroup,
   PortfolioSlot,
@@ -19,20 +23,23 @@ import type {
 } from '@shared/types';
 import { api, type BootstrapPayload } from './api';
 import { CandidateHeader } from './components/CandidateHeader';
+import { TimelineRoadmapTab } from './components/TimelineRoadmapTab';
+import { EliteStrategyTab } from './components/EliteStrategyTab';
 import { FilterExploreTab } from './components/FilterExploreTab';
 import { PortfolioSandboxTab } from './components/PortfolioSandboxTab';
 import { GroupDiffAuditTab } from './components/GroupDiffAuditTab';
 import { BrochureAgentTab } from './components/BrochureAgentTab';
 import { DataImportCompareTab } from './components/DataImportCompareTab';
 
-type TabKey = 'explore' | 'sandbox' | 'diff' | 'brochure' | 'data';
+type TabKey = 'timeline' | 'strategy' | 'sandbox' | 'explore' | 'diff' | 'brochure' | 'data';
 
 export function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [batchAuditing, setBatchAuditing] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabKey>('sandbox');
+  const [activeTab, setActiveTab] = useState<TabKey>('strategy');
   const [activeCandidateId, setActiveCandidateId] = useState<string>('');
   const [activePlanId, setActivePlanId] = useState<string>('');
   const [highlightDiffGroupId, setHighlightDiffGroupId] = useState<string | null>(null);
@@ -96,22 +103,33 @@ export function App() {
     [evaluations],
   );
 
-  // 实时蒙特卡洛模拟 + Linter 排雷（零延迟响应拖拽/调剂开关/三档模考切换）
+  // 实时蒙特卡洛模拟 + Linter 排雷（含方案 C 章程尽调暗坑自动联动！）
   const simulation = useMemo(() => {
     if (!activeCandidate || !activePlan) return null;
     return runPortfolioMonteCarlo(activePlan.slots, evaluationMap, activeCandidate, 4000);
   }, [activeCandidate, activePlan, evaluationMap]);
 
   const lintIssues = useMemo(() => {
-    if (!activeCandidate || !activePlan || !simulation) return [];
-    return lintPortfolio(activePlan.slots, evaluationMap, activeCandidate, simulation);
-  }, [activeCandidate, activePlan, evaluationMap, simulation]);
+    if (!activeCandidate || !activePlan || !simulation || !data) return [];
+    return lintPortfolio(
+      activePlan.slots,
+      evaluationMap,
+      activeCandidate,
+      simulation,
+      data.brochureReports,
+    );
+  }, [activeCandidate, activePlan, evaluationMap, simulation, data]);
 
   const selectedGroupIds = useMemo(() => {
     const map = new Map<string, number>();
     (activePlan?.slots ?? []).forEach((s) => map.set(s.groupId, s.order));
     return map;
   }, [activePlan]);
+
+  const auditedBrochureCountInPlan = useMemo(() => {
+    if (!activePlan || !data) return 0;
+    return activePlan.slots.filter((s) => Boolean(data.brochureReports[s.groupId])).length;
+  }, [activePlan, data]);
 
   const handleUpdateCandidate = async (patch: Partial<CandidateProfile>) => {
     if (!activeCandidate) return;
@@ -138,7 +156,6 @@ export function App() {
 
   const handleUpdateSlots = async (nextSlots: PortfolioSlot[]) => {
     if (!activePlan) return;
-    // 乐观更新，保证拖拽/重排丝滑无卡顿
     setData((prev) =>
       prev
         ? {
@@ -177,11 +194,36 @@ export function App() {
     await handleUpdateSlots(nextSlots);
   };
 
-  const handleGeneratePreset = async (preset: '均衡策略' | '名校优先' | '专业优先') => {
+  const handleGenerateElitePreset = async (
+    preset: EliteStrategyPreset,
+    switchToSandbox = false,
+  ) => {
     if (!activeCandidate) return;
-    const created = await api.generatePlan(activeCandidate.id, preset);
+    const created = await api.generateElitePlan(activeCandidate.id, preset, 12);
     setData((prev) => (prev ? { ...prev, plans: [...prev.plans, created] } : prev));
     setActivePlanId(created.id);
+    if (switchToSandbox) {
+      setActiveTab('sandbox');
+    }
+  };
+
+  const handleToggleMilestone = async (milestoneId: string) => {
+    const res = await api.toggleMilestone(milestoneId);
+    setData((prev) => (prev ? { ...prev, completedMilestones: res.completedMilestones } : prev));
+  };
+
+  const handleBatchAuditBrochures = async () => {
+    if (!activePlan || activePlan.slots.length === 0) return;
+    setBatchAuditing(true);
+    try {
+      const groupIds = activePlan.slots.map((s) => s.groupId);
+      const res = await api.batchAuditBrochures(groupIds);
+      setData((prev) =>
+        prev ? { ...prev, brochureReports: res.brochureReports } : prev,
+      );
+    } finally {
+      setBatchAuditing(false);
+    }
   };
 
   if (loading) {
@@ -207,6 +249,8 @@ export function App() {
   const rule = data.provinceRules[activeCandidate.province];
   const lintErrCount = lintIssues.filter((i) => i.severity === 'error').length;
   const diffAlertCount = evaluations.filter((e) => e.diffReport.hasStructuralShift).length;
+  const totalMilestones = filterTimeline(activeCandidate.province, '全部').length;
+  const doneMilestones = data.completedMilestones.length;
 
   const tabs: Array<{
     key: TabKey;
@@ -216,31 +260,47 @@ export function App() {
     badgeTone?: string;
   }> = [
     {
+      key: 'timeline',
+      label: '1–6月作战时间轴',
+      icon: <CalendarClock className="w-4 h-4" />,
+      badge: `${doneMilestones}/${totalMilestones}`,
+      badgeTone: 'bg-slate-100 text-slate-700',
+    },
+    {
+      key: 'strategy',
+      label: '3000–10000 优选策略',
+      icon: <Target className="w-4 h-4" />,
+      badge: '核心',
+      badgeTone: 'bg-indigo-100 text-indigo-700',
+    },
+    {
       key: 'sandbox',
       label: '45×6 志愿组合沙盘',
       icon: <Layers className="w-4 h-4" />,
       badge: lintErrCount > 0 ? `${lintErrCount} 红灯` : `${activePlan?.slots.length ?? 0} 志愿`,
       badgeTone:
-        lintErrCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700',
+        lintErrCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700',
     },
     {
       key: 'explore',
-      label: '物化生筛选与排雷池',
+      label: '物化生筛选排雷池',
       icon: <Compass className="w-4 h-4" />,
       badge: evaluations.length,
       badgeTone: 'bg-slate-100 text-slate-700',
     },
     {
       key: 'diff',
-      label: '专业组 Diff 审计台',
+      label: '专业组 Diff 审计',
       icon: <GitCompareArrows className="w-4 h-4" />,
       badge: diffAlertCount > 0 ? `${diffAlertCount} 异动` : undefined,
       badgeTone: 'bg-amber-100 text-amber-800',
     },
     {
       key: 'brochure',
-      label: '方案C · AI 章程尽调室',
+      label: 'AI 章程尽调室',
       icon: <FileSearch className="w-4 h-4" />,
+      badge: Object.keys(data.brochureReports).length || undefined,
+      badgeTone: 'bg-indigo-100 text-indigo-700',
     },
     {
       key: 'data',
@@ -271,7 +331,7 @@ export function App() {
                 key={t.key}
                 type="button"
                 onClick={() => setActiveTab(t.key)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-3 text-xs font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors ${
                   active
                     ? 'border-indigo-600 text-indigo-700'
                     : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -292,6 +352,25 @@ export function App() {
 
       {/* 主内容区域 */}
       <main className="max-w-7xl w-full mx-auto px-4 py-5 flex-1">
+        {activeTab === 'timeline' && (
+          <TimelineRoadmapTab
+            province={activeCandidate.province}
+            rule={rule}
+            completedMilestones={data.completedMilestones}
+            onToggleMilestone={handleToggleMilestone}
+            onJumpToTab={(tab) => setActiveTab(tab)}
+          />
+        )}
+
+        {activeTab === 'strategy' && (
+          <EliteStrategyTab
+            candidate={activeCandidate}
+            rule={rule}
+            evaluations={evaluations}
+            onApplyEliteStrategy={(preset) => handleGenerateElitePreset(preset, true)}
+          />
+        )}
+
         {activeTab === 'sandbox' && (
           <PortfolioSandboxTab
             rule={rule}
@@ -300,9 +379,12 @@ export function App() {
             evaluationMap={evaluationMap}
             simulation={simulation}
             lintIssues={lintIssues}
+            auditedBrochureCount={auditedBrochureCountInPlan}
+            batchAuditing={batchAuditing}
             onSelectPlan={setActivePlanId}
             onUpdateSlots={handleUpdateSlots}
-            onGeneratePreset={handleGeneratePreset}
+            onGenerateElitePreset={(preset) => handleGenerateElitePreset(preset, false)}
+            onBatchAuditBrochures={handleBatchAuditBrochures}
           />
         )}
 
@@ -338,6 +420,16 @@ export function App() {
             onLlmSettingsUpdated={(next) =>
               setData((prev) => (prev ? { ...prev, llmSettings: next } : prev))
             }
+            onReportAudited={(cacheKey, report) =>
+              setData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      brochureReports: { ...prev.brochureReports, [cacheKey]: report },
+                    }
+                  : prev,
+              )
+            }
           />
         )}
 
@@ -346,6 +438,7 @@ export function App() {
             candidate={activeCandidate}
             plans={candidatePlans}
             evaluationMap={evaluationMap}
+            brochureReports={data.brochureReports}
             onDataChanged={loadBootstrap}
           />
         )}

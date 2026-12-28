@@ -18,6 +18,7 @@ export interface WorkspaceState {
   candidates: CandidateProfile[];
   plans: PortfolioPlan[];
   brochureReports: Record<string, BrochureAuditReport>;
+  completedMilestones: string[];
   llmSettings: LlmSettings;
 }
 
@@ -36,12 +37,20 @@ export class LocalWorkspaceStore {
       if (fs.existsSync(STATE_FILE)) {
         const raw = fs.readFileSync(STATE_FILE, 'utf-8');
         const parsed = JSON.parse(raw) as WorkspaceState;
-        if (parsed && Array.isArray(parsed.majorGroups) && Array.isArray(parsed.candidates)) {
+        if (
+          parsed &&
+          parsed.version >= 2 &&
+          Array.isArray(parsed.majorGroups) &&
+          Array.isArray(parsed.candidates)
+        ) {
+          if (!Array.isArray(parsed.completedMilestones)) {
+            parsed.completedMilestones = [];
+          }
           return parsed;
         }
       }
     } catch {
-      // 损坏时自动重建默认状态
+      // 损坏或旧版本时自动重建最新 v2 种子数据
     }
     const seed = createInitialSeedState();
     this.saveToDisk(seed);

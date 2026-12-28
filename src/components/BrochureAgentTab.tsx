@@ -21,6 +21,7 @@ interface BrochureAgentTabProps {
   initialGroup: MajorGroup | null;
   llmSettings: LlmSettings & { hasApiKey?: boolean };
   onLlmSettingsUpdated: (next: LlmSettings & { hasApiKey?: boolean }) => void;
+  onReportAudited?: (cacheKey: string, report: BrochureAuditReport) => void;
 }
 
 export const BrochureAgentTab: React.FC<BrochureAgentTabProps> = ({
@@ -28,6 +29,7 @@ export const BrochureAgentTab: React.FC<BrochureAgentTabProps> = ({
   initialGroup,
   llmSettings,
   onLlmSettingsUpdated,
+  onReportAudited,
 }) => {
   const groupsWithBrochure = majorGroups.filter((g) => g.brochureText);
   const [selectedGroupId, setSelectedGroupId] = useState<string>(
@@ -89,6 +91,9 @@ export const BrochureAgentTab: React.FC<BrochureAgentTabProps> = ({
       });
       setReport(res);
       setActiveFinding(res.findings[0] ?? null);
+      if (onReportAudited) {
+        onReportAudited(selectedGroupId || `custom-${res.universityName}`, res);
+      }
     } catch (err: unknown) {
       setErrorMsg(
         typeof err === 'object' && err && 'error' in err
