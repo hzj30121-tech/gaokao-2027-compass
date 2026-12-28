@@ -36,6 +36,7 @@ import { GroupDiffAuditTab } from './components/GroupDiffAuditTab';
 import { BrochureAgentTab } from './components/BrochureAgentTab';
 import { PolicyRadarTab } from './components/PolicyRadarTab';
 import { DataImportCompareTab } from './components/DataImportCompareTab';
+import { WorkspaceNavDock, type NavTabItem } from './components/WorkspaceNavDock';
 
 type TabKey =
   | 'lookup'
@@ -56,6 +57,7 @@ export function App() {
   const [batchAuditing, setBatchAuditing] = useState(false);
 
   const [activeTab, setActiveTab] = useState<TabKey>('lookup');
+  const [compactNav, setCompactNav] = useState(false);
   const [activeCandidateId, setActiveCandidateId] = useState<string>('');
   const [activePlanId, setActivePlanId] = useState<string>('');
   const [highlightDiffGroupId, setHighlightDiffGroupId] = useState<string | null>(null);
@@ -277,89 +279,145 @@ export function App() {
   const doneMilestones = data.completedMilestones.length;
   const pendingPolicyCount = (data.pendingUpdates ?? []).filter((u) => u.status === 'pending').length;
 
-  const tabs: Array<{
-    key: TabKey;
-    label: string;
-    icon: React.ReactNode;
-    badge?: string | number;
-    badgeTone?: string;
-  }> = [
+  const tabs: NavTabItem<TabKey>[] = [
     {
       key: 'lookup',
-      label: '25/26 分数查可录院校专业',
+      stepNum: '01',
+      label: '25/26 分数查可录',
+      subtitle: '双年等位分 · 12门类全专业',
+      group: 'core',
       icon: <ArrowRightLeft className="w-4 h-4" />,
+      iconBg: 'bg-emerald-100 text-emerald-700',
+      activeGradient: 'bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-600',
       badge: '双年表',
-      badgeTone: 'bg-emerald-100 text-emerald-700',
+      badgeTone: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
     },
     {
       key: 'university',
+      stepNum: '02',
       label: '目标院校招生全景',
+      subtitle: '39·985 / 116·211 / 6异地校区',
+      group: 'core',
       icon: <Building2 className="w-4 h-4" />,
-      badge: '按校查',
-      badgeTone: 'bg-indigo-100 text-indigo-700',
-    },
-    {
-      key: 'timeline',
-      label: '1–6月作战时间轴',
-      icon: <CalendarClock className="w-4 h-4" />,
-      badge: `${doneMilestones}/${totalMilestones}`,
-      badgeTone: 'bg-slate-100 text-slate-700',
+      iconBg: 'bg-blue-100 text-blue-700',
+      activeGradient: 'bg-gradient-to-br from-blue-600 via-indigo-600 to-indigo-700',
+      badge: '全名录',
+      badgeTone: 'bg-blue-100 text-blue-800 border border-blue-200',
     },
     {
       key: 'strategy',
+      stepNum: '03',
       label: '3000–10000 优选策略',
+      subtitle: '毕业出口 · 4流派 · 反共识纠偏',
+      group: 'core',
       icon: <Target className="w-4 h-4" />,
-      badge: '核心',
-      badgeTone: 'bg-indigo-100 text-indigo-700',
+      iconBg: 'bg-amber-100 text-amber-700',
+      activeGradient: 'bg-gradient-to-br from-amber-600 via-orange-600 to-rose-600',
+      badge: '核心策略',
+      badgeTone: 'bg-amber-100 text-amber-900 border border-amber-200',
     },
     {
       key: 'sandbox',
+      stepNum: '04',
       label: '45×6 志愿组合沙盘',
+      subtitle: '蒙特卡洛仿真 · 实时红绿灯',
+      group: 'core',
       icon: <Layers className="w-4 h-4" />,
+      iconBg: 'bg-indigo-100 text-indigo-700',
+      activeGradient: 'bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-600',
       badge: lintErrCount > 0 ? `${lintErrCount} 红灯` : `${activePlan?.slots.length ?? 0} 志愿`,
       badgeTone:
-        lintErrCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700',
+        lintErrCount > 0
+          ? 'bg-rose-100 text-rose-800 border border-rose-300'
+          : 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+      alertPulse: lintErrCount > 0,
     },
     {
       key: 'explore',
+      stepNum: '05',
       label: '物化生筛选排雷池',
+      subtitle: '8大行业直通车 · 纯净度筛查',
+      group: 'core',
       icon: <Compass className="w-4 h-4" />,
-      badge: evaluations.length,
-      badgeTone: 'bg-slate-100 text-slate-700',
+      iconBg: 'bg-sky-100 text-sky-700',
+      activeGradient: 'bg-gradient-to-br from-sky-600 via-blue-600 to-indigo-600',
+      badge: `${evaluations.length} 组`,
+      badgeTone: 'bg-sky-100 text-sky-800 border border-sky-200',
+    },
+    {
+      key: 'timeline',
+      stepNum: '06',
+      label: '1–6月作战时间轴',
+      subtitle: '强基 · 提前批 · 锁档红线',
+      group: 'audit',
+      icon: <CalendarClock className="w-4 h-4" />,
+      iconBg: 'bg-violet-100 text-violet-700',
+      activeGradient: 'bg-gradient-to-br from-violet-600 via-indigo-600 to-blue-600',
+      badge: `${doneMilestones}/${totalMilestones}`,
+      badgeTone: 'bg-violet-100 text-violet-800 border border-violet-200',
     },
     {
       key: 'diff',
+      stepNum: '07',
       label: '专业组 Diff 审计',
+      subtitle: '拆组/并组/缩招置信度透视',
+      group: 'audit',
       icon: <GitCompareArrows className="w-4 h-4" />,
-      badge: diffAlertCount > 0 ? `${diffAlertCount} 异动` : undefined,
-      badgeTone: 'bg-amber-100 text-amber-800',
+      iconBg: 'bg-orange-100 text-orange-700',
+      activeGradient: 'bg-gradient-to-br from-orange-600 via-amber-600 to-amber-700',
+      badge: diffAlertCount > 0 ? `${diffAlertCount} 异动` : '平稳',
+      badgeTone:
+        diffAlertCount > 0
+          ? 'bg-amber-100 text-amber-900 border border-amber-300'
+          : 'bg-slate-200 text-slate-700',
     },
     {
       key: 'brochure',
+      stepNum: '08',
       label: 'AI 章程尽调室',
+      subtitle: '原文逐字验真 · 防幻觉排雷',
+      group: 'audit',
       icon: <FileSearch className="w-4 h-4" />,
-      badge: Object.keys(data.brochureReports).length || undefined,
-      badgeTone: 'bg-indigo-100 text-indigo-700',
+      iconBg: 'bg-rose-100 text-rose-700',
+      activeGradient: 'bg-gradient-to-br from-rose-600 via-pink-600 to-indigo-600',
+      badge:
+        Object.keys(data.brochureReports).length > 0
+          ? `已审 ${Object.keys(data.brochureReports).length}`
+          : '方案C',
+      badgeTone: 'bg-rose-100 text-rose-800 border border-rose-200',
     },
     {
       key: 'policy',
-      label: '2027政策雷达',
+      stepNum: '09',
+      label: '2027 政策雷达',
+      subtitle: '官网巡检 · Staging签核回滚',
+      group: 'audit',
       icon: <Radar className="w-4 h-4" />,
+      iconBg: 'bg-teal-100 text-teal-700',
+      activeGradient: 'bg-gradient-to-br from-teal-600 via-emerald-600 to-green-600',
       badge: pendingPolicyCount > 0 ? `${pendingPolicyCount} 待签核` : '方案B',
       badgeTone:
         pendingPolicyCount > 0
-          ? 'bg-amber-100 text-amber-800'
-          : 'bg-emerald-100 text-emerald-700',
+          ? 'bg-amber-100 text-amber-900 border border-amber-300'
+          : 'bg-teal-100 text-teal-800 border border-teal-200',
+      alertPulse: pendingPolicyCount > 0,
     },
     {
       key: 'data',
+      stepNum: '10',
       label: '方案对比与数据中心',
+      subtitle: '多方案PK · 27官方CSV热导入',
+      group: 'audit',
       icon: <Database className="w-4 h-4" />,
+      iconBg: 'bg-slate-200 text-slate-700',
+      activeGradient: 'bg-gradient-to-br from-slate-800 via-slate-700 to-indigo-800',
+      badge: 'CSV热更',
+      badgeTone: 'bg-slate-200 text-slate-700 border border-slate-300',
     },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-transparent flex flex-col">
       <CandidateHeader
         candidates={data.candidates}
         activeCandidate={activeCandidate}
@@ -370,38 +428,14 @@ export function App() {
         onCreateCandidate={handleCreateCandidate}
       />
 
-      {/* 导航标签页（磨砂玻璃悬浮导航条） */}
-      <nav className="bg-white/90 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-20 shadow-2xs no-print">
-        <div className="max-w-7xl mx-auto px-4 py-1.5 flex items-center gap-1 overflow-x-auto">
-          {tabs.map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
-                  active
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100/90'
-                }`}
-              >
-                {t.icon}
-                {t.label}
-                {t.badge !== undefined && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      active ? 'bg-white/20 text-white' : t.badgeTone
-                    }`}
-                  >
-                    {t.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* 高对比度双排全览决策导航坞（10 大模块一屏直达，支持一键切换吸顶紧凑条） */}
+      <WorkspaceNavDock
+        tabs={tabs}
+        activeTab={activeTab}
+        compact={compactNav}
+        onSelectTab={setActiveTab}
+        onToggleCompact={() => setCompactNav((v) => !v)}
+      />
 
       {/* 主内容区域 */}
       <main className="max-w-7xl w-full mx-auto px-4 py-5 flex-1">
