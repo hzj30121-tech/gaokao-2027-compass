@@ -8,15 +8,34 @@ import {
   GitCompareArrows,
   Sparkles,
 } from 'lucide-react';
-import type { BatchType, GroupEvaluation, StrategyTag } from '@shared/types';
+import { assessGroupCareerPlaybook, CAREER_GOAL_META } from '@shared/careerPlaybook';
+import type {
+  BatchType,
+  CareerGoal,
+  GroupEvaluation,
+  IndustryChannel,
+  StrategyTag,
+} from '@shared/types';
 
 interface FilterExploreTabProps {
   evaluations: GroupEvaluation[];
+  careerGoal?: CareerGoal;
   selectedGroupIds: Map<string, number>;
   onAddToPortfolio: (ev: GroupEvaluation) => void;
   onInspectBrochure: (ev: GroupEvaluation) => void;
   onInspectDiff: (groupId: string) => void;
 }
+
+const ALL_INDUSTRY_CHANNELS: IndustryChannel[] = [
+  '国家电网/能源央企',
+  '国防军工科研院所',
+  '两电一邮/芯片大厂',
+  '铁路轨交央企系',
+  '985定向选调池',
+  '考公核心专业',
+  '医学5+3/八年制规培',
+  '名校异地校区套利',
+];
 
 const TAG_COLORS: Record<StrategyTag, string> = {
   冲: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -33,6 +52,7 @@ const CONFIDENCE_COLORS = {
 
 export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
   evaluations,
+  careerGoal = 'direct_employment',
   selectedGroupIds,
   onAddToPortfolio,
   onInspectBrochure,
@@ -41,9 +61,18 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
   const [keyword, setKeyword] = useState('');
   const [tagFilter, setTagFilter] = useState<StrategyTag | '全部'>('全部');
   const [batchFilter, setBatchFilter] = useState<BatchType | '全部'>('全部');
+  const [channelFilter, setChannelFilter] = useState<IndustryChannel | '全部'>('全部');
   const [hideHighPoison, setHideHighPoison] = useState(false);
   const [onlyPure, setOnlyPure] = useState(false);
   const [sortBy, setSortBy] = useState<'composite' | 'rank' | 'purity'>('composite');
+
+  const playbookMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof assessGroupCareerPlaybook>>();
+    for (const ev of evaluations) {
+      map.set(ev.group.id, assessGroupCareerPlaybook(ev.group, ev, careerGoal));
+    }
+    return map;
+  }, [evaluations, careerGoal]);
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -52,6 +81,10 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
         if (!e.eligibleBySubjects) return false;
         if (tagFilter !== '全部' && e.strategyTag !== tagFilter) return false;
         if (batchFilter !== '全部' && e.group.batchType !== batchFilter) return false;
+        if (channelFilter !== '全部') {
+          const pb = playbookMap.get(e.group.id);
+          if (!pb || !pb.channels.includes(channelFilter)) return false;
+        }
         if (hideHighPoison && e.poisonPillPct >= 40) return false;
         if (onlyPure && e.purityPct < 90) return false;
         if (q) {
@@ -61,6 +94,7 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
             e.group.groupCode,
             e.group.groupName,
             e.group.universityTiers.join(' '),
+            ...(playbookMap.get(e.group.id)?.channels ?? []),
             ...e.group.majors.map((m) => m.name),
           ]
             .join(' ')
@@ -74,7 +108,7 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
         if (sortBy === 'purity') return b.purityPct - a.purityPct || b.compositeScore - a.compositeScore;
         return b.compositeScore - a.compositeScore;
       });
-  }, [evaluations, keyword, tagFilter, batchFilter, hideHighPoison, onlyPure, sortBy]);
+  }, [evaluations, keyword, tagFilter, batchFilter, channelFilter, playbookMap, hideHighPoison, onlyPure, sortBy]);
 
   const counts = useMemo(() => {
     const map: Record<StrategyTag, number> = { 冲: 0, 稳: 0, 保: 0, 兜底: 0 };
@@ -165,6 +199,38 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
             </label>
           </div>
         </div>
+
+        {/* 8 大行业直通车快捷筛选（电网/军工/两电一邮/铁路/定向选调/考公/5+3医学/异地校区套利） */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-xs">
+          <span className="text-[11px] font-bold text-slate-500 mr-1">
+            行业直通车（出口：{CAREER_GOAL_META[careerGoal].shortLabel}）：
+          </span>
+          <button
+            type="button"
+            onClick={() => setChannelFilter('全部')}
+            className={`px-2 py-1 rounded-md border font-semibold cursor-pointer ${
+              channelFilter === '全部'
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            全部通道
+          </button>
+          {ALL_INDUSTRY_CHANNELS.map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              onClick={() => setChannelFilter(ch)}
+              className={`px-2 py-1 rounded-md border font-medium cursor-pointer ${
+                channelFilter === ch
+                  ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
+              }`}
+            >
+              {ch}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* 结果列表 */}
@@ -177,6 +243,7 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
 
         {filtered.map((ev) => {
           const { group } = ev;
+          const pb = playbookMap.get(group.id);
           const existingOrder = selectedGroupIds.get(group.id);
           const maxTuition = Math.max(...group.majors.map((m) => m.tuition));
           const hasHardWarning =
@@ -218,7 +285,32 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
                     >
                       位次置信度：{ev.diffReport.confidence}
                     </span>
+                    {pb && pb.careerFitVerdict !== '中性可选' && (
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                          pb.careerFitVerdict === '高度契合'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-900 border-amber-300'
+                        }`}
+                      >
+                        {pb.careerFitVerdict === '高度契合' ? '✓ 出口高度契合' : '⚠ 路径错配'}
+                      </span>
+                    )}
                   </div>
+
+                  {/* 行业直通车徽章 */}
+                  {pb && pb.channels.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {pb.channels.map((ch) => (
+                        <span
+                          key={ch}
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200"
+                        >
+                          {ch}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                     <span className="font-medium text-slate-800">{group.city}</span>
@@ -263,8 +355,27 @@ export const FilterExploreTab: React.FC<FilterExploreTabProps> = ({
                   {(ev.diffReport.hasStructuralShift ||
                     ev.medicalConflicts.length > 0 ||
                     ev.singleSubjectConflicts.length > 0 ||
-                    ev.blockedByTuition) && (
+                    ev.blockedByTuition ||
+                    pb?.broadStreamingRisk ||
+                    pb?.med5yrPostgradNote ||
+                    pb?.noTransferCoopTrap) && (
                     <div className="flex flex-wrap gap-2 pt-1 text-xs">
+                      {pb?.broadStreamingRisk && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-medium">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          大类分流二次内卷预警
+                        </span>
+                      )}
+                      {pb?.med5yrPostgradNote && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 font-medium">
+                          普通5年制医学·须做好考研规培准备
+                        </span>
+                      )}
+                      {pb?.noTransferCoopTrap && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-200 font-medium">
+                          中外合作原则上不可转入普通本科专业
+                        </span>
+                      )}
                       {ev.diffReport.hasStructuralShift && (
                         <button
                           type="button"

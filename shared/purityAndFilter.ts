@@ -34,7 +34,9 @@ function matchesKeywordList(text: string, keywords: string[]): boolean {
 function computePrestigeScore(tiers: string[], disciplineGrade: string): number {
   let score = 50;
   if (tiers.includes('C9') || tiers.includes('985')) score = 95;
+  else if (tiers.includes('985异地校区')) score = 92;
   else if (tiers.includes('211')) score = 82;
+  else if (tiers.includes('211异地校区')) score = 80;
   else if (tiers.includes('双一流')) score = 74;
   else if (tiers.includes('行业特色') || tiers.includes('省属重点')) score = 64;
 

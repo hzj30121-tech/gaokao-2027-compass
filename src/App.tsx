@@ -456,6 +456,7 @@ export function App() {
             rule={rule}
             evaluations={evaluations}
             onApplyEliteStrategy={(preset) => handleGenerateElitePreset(preset, true)}
+            onUpdateCareerGoal={(careerGoal) => handleUpdateCandidate({ careerGoal })}
           />
         )}
 
@@ -480,6 +481,7 @@ export function App() {
         {activeTab === 'explore' && (
           <FilterExploreTab
             evaluations={evaluations}
+            careerGoal={activeCandidate.careerGoal}
             selectedGroupIds={selectedGroupIds}
             onAddToPortfolio={handleAddToPortfolio}
             onInspectBrochure={(ev) => {

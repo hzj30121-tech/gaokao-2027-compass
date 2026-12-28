@@ -112,11 +112,39 @@ export interface PreferenceWeights {
   purity: number;
 }
 
+export type CareerGoal =
+  | 'direct_employment'
+  | 'postgrad_985'
+  | 'civil_service_xuandiao'
+  | 'medical_long_cycle';
+
+export type IndustryChannel =
+  | '国家电网/能源央企'
+  | '国防军工科研院所'
+  | '两电一邮/芯片大厂'
+  | '铁路轨交央企系'
+  | '985定向选调池'
+  | '考公核心专业'
+  | '医学5+3/八年制规培'
+  | '名校异地校区套利';
+
+export interface CareerPlaybookAssessment {
+  channels: IndustryChannel[];
+  broadStreamingRisk: boolean;
+  broadStreamingDetail?: string;
+  med5yrPostgradNote: boolean;
+  noTransferCoopTrap: boolean;
+  careerFitVerdict: '高度契合' | '中性可选' | '路径错配预警';
+  careerFitReason: string;
+}
+
 export interface CandidateProfile {
   id: string;
   name: string;
   province: ProvinceCode;
   subjects: SubjectCode[];
+  /** 毕业出口路径画像（峰学蔚来实战决策前提） */
+  careerGoal?: CareerGoal;
   scenarios: Record<ScenarioKey, ScenarioPoint>;
   activeScenario: ScenarioKey;
   /** 考生自身体检标记，如 ['色弱'] */

@@ -1,3 +1,4 @@
+import { assessGroupCareerPlaybook, CAREER_GOAL_META } from './careerPlaybook';
 import { PROVINCE_RULES, type ProvinceRuleConfig } from './provinceRules';
 import type {
   BrochureAuditReport,
@@ -268,6 +269,63 @@ export function lintPortfolio(
           });
         }
       }
+    }
+
+    // 峰学实战排雷联动：大类分流内卷 / 5年制临床考研提醒 / 中外合作不可转专业 / 毕业路径错配
+    const playbook = assessGroupCareerPlaybook(ev.group, ev, candidate.careerGoal);
+    if (playbook.broadStreamingRisk && playbook.broadStreamingDetail) {
+      issues.push({
+        id: `broad-stream-${slot.order}`,
+        code: 'BROAD_CATEGORY_STREAMING_TRAP',
+        severity: 'warning',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿存在“大类分流二次内卷”隐患（${ev.group.universityName}）`,
+        detail: playbook.broadStreamingDetail,
+        suggestion:
+          '核查该校近两年大类分流细则（按大一绩点还是高考成绩），若无法接受组内垫底专业，建议换纯专业直招组。',
+      });
+    }
+
+    if (playbook.med5yrPostgradNote) {
+      issues.push({
+        id: `med-5yr-${slot.order}`,
+        code: 'MED_5YR_POSTGRAD_REQUIRED',
+        severity: 'info',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿为普通 5 年制医学，须做好考研+规培长周期准备`,
+        detail: `${ev.group.universityName} ${ev.group.groupCode} 不含 5+3 一体化规培，本科毕业难直接进地市级以上三甲医院，需额外 3 年专硕规培。`,
+        suggestion:
+          '优先对照同分段 5+3 一体化/口腔医学组，并核实色觉/矫正视力体检标准及家庭供读周期。',
+      });
+    }
+
+    if (playbook.noTransferCoopTrap) {
+      issues.push({
+        id: `coop-transfer-${slot.order}`,
+        code: 'NO_TRANSFER_COOP_TRAP',
+        severity: 'info',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿属中外合作办学，原则上不可转入普通本科专业`,
+        detail: `${ev.group.universityName} ${ev.group.groupCode} 为中外合作办学通道，入学后通常锁定在合作学院内培养，且学费较高、英语教学要求高。`,
+        suggestion:
+          '确认是看中该合作项目本身及家庭预算充足，切忌抱“先低分进 985/211 再大一转专业”的侥幸心理。',
+      });
+    }
+
+    if (candidate.careerGoal && playbook.careerFitVerdict === '路径错配预警') {
+      issues.push({
+        id: `career-mismatch-${slot.order}`,
+        code: 'CAREER_PATH_MISMATCH',
+        severity: 'warning',
+        slotOrder: slot.order,
+        groupId: slot.groupId,
+        title: `第 ${slot.order} 志愿与毕业出口「${CAREER_GOAL_META[candidate.careerGoal].shortLabel}」存在错配`,
+        detail: `${ev.group.universityName} ${ev.group.groupCode}：${playbook.careerFitReason}`,
+        suggestion: '可前往「3000–10000 优选策略」核对毕业出口画像，或更换更契合目标行业直通车的专业组。',
+      });
     }
   }
 

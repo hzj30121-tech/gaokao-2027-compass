@@ -10,6 +10,7 @@ import type {
   RankBandEntry,
 } from '../shared/types';
 import { buildDefaultPolicySources } from './policyWatcher';
+import { buildBranchCampusMajorGroups } from './seedBranchCampuses';
 import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalog';
 import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
 import { buildHunanRealCalibratedGroups } from './seedHunanGroups';
@@ -1647,6 +1648,7 @@ export function createInitialSeedState(): WorkspaceState {
     ...buildSeedMajorGroups().filter(isActiveLegacy),
     ...buildFullDisciplineMajorGroups().filter(isActiveLegacy),
     ...buildFullScienceMajorGroups().filter(isActiveLegacy),
+    ...buildBranchCampusMajorGroups().filter(isActiveLegacy),
     ...hunanRealGroups,
   ];
   const majorGroups = calibrateGroupsWithDualYearTables(
@@ -1760,9 +1762,9 @@ export function createInitialSeedState(): WorkspaceState {
   }
 
   return {
-    version: 9,
+    version: 10,
     dataNotice:
-      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】在陕/湘的 25/26 档案，重点按真实公布投档线校准【陕西华电4组 & 湖南7校20组】，并内置「2027政策雷达与 Staging 签核审批台」防范政策变动与误覆盖。',
+      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】及【6大高性价比名校异地校区】，校准陕/湘 25/26 实录投档数据，并结合峰学蔚来实战方法论内置「毕业路径引擎、8大行业直通车、大类分流排雷与2027政策雷达」。',
     rankBands,
     majorGroups,
     candidates,

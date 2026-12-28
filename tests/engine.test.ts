@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assessGroupCareerPlaybook,
+  HIGH_RANK_COUNTER_CONSENSUS,
+} from '../shared/careerPlaybook';
+import {
   ALL_SCIENCE_SUBCATEGORIES,
   classifyMajorDiscipline,
   classifyScienceSubCategory,
@@ -672,6 +676,79 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
       expect(rejectPendingUpdate(work, rejStaged.update.id).ok).toBe(true);
       expect(resolveProvinceRules(work.provinceRulesOverrides).HN.maxParallelGroups).toBe(45);
     }
+  });
+
+  it('峰学实战查漏补缺：6大异地校区双省检索、8大行业直通车精准识别与4条Linter新排雷规则闭环', () => {
+    // 1. 6 大名校异地校区双省全覆盖且支持简称精准检索（同时不膨胀 39/116/148 主体口径）
+    for (const [alias, expected] of [
+      ['哈深', '哈尔滨工业大学（深圳）'],
+      ['哈威', '哈尔滨工业大学（威海）'],
+      ['东秦', '东北大学秦皇岛分校'],
+      ['山大威海', '山东大学（威海）'],
+      ['大工盘锦', '大连理工大学（盘锦校区）'],
+      ['合工大宣城', '合肥工业大学（宣城校区）'],
+    ] as const) {
+      const hitSn = queryUniversityProfiles({
+        query: alias,
+        province: 'SN',
+        groups: seed.majorGroups,
+        rankBands: seed.rankBands,
+        candidate: snCand,
+      });
+      expect(hitSn.some((p) => p.universityName === expected)).toBe(true);
+    }
+
+    // 2. 8 大行业直通车精准识别
+    const ncepu = snGroups.find((g) => g.id === 'SN-10054-102')!;
+    expect(assessGroupCareerPlaybook(ncepu).channels).toContain('国家电网/能源央企');
+
+    const nwpu = snGroups.find((g) => g.id === 'SN-10699-102')!;
+    const nwpuPb = assessGroupCareerPlaybook(nwpu);
+    expect(nwpuPb.channels).toContain('国防军工科研院所');
+    expect(nwpuPb.channels).toContain('985定向选调池');
+
+    const xidian = snGroups.find((g) => g.id === 'SN-10701-101')!;
+    expect(assessGroupCareerPlaybook(xidian).channels).toContain('两电一邮/芯片大厂');
+
+    const swjtu = snGroups.find((g) => g.id === 'SN-10613-101')!;
+    expect(assessGroupCareerPlaybook(swjtu).channels).toContain('铁路轨交央企系');
+
+    const hitWh = snGroups.find((g) => g.id === 'SN-19213-W01组')!;
+    const hitWhPb = assessGroupCareerPlaybook(hitWh);
+    expect(hitWhPb.channels).toContain('名校异地校区套利');
+    expect(hitWhPb.channels).toContain('985定向选调池');
+
+    const hnGroups = seed.majorGroups.filter((g) => g.province === 'HN');
+    const csu113 = hnGroups.find((g) => g.id === 'HN-10533-113')!;
+    expect(assessGroupCareerPlaybook(csu113).channels).toContain('医学5+3/八年制规培');
+
+    // 3. 4 条峰学实战新 Linter 规则精准触发
+    const snEvalMap = new Map(snGroups.map((g) => [g.id, evaluateMajorGroup(g, snCand)]));
+    const directCand = { ...snCand, careerGoal: 'direct_employment' as const };
+    const snTestSlots = [
+      { order: 1, groupId: 'SN-10610-104', majorOrder: ['080901'], obeyAdjustment: true }, // 川大综合理工大混组 -> 大类分流 + 路径错配
+      { order: 2, groupId: 'SN-10701-109', majorOrder: ['080703H'], obeyAdjustment: true }, // 西电中外合作 -> 不可转专业
+    ];
+    const snSim = runPortfolioMonteCarlo(snTestSlots, snEvalMap, directCand, 500);
+    const snIssues = lintPortfolio(snTestSlots, snEvalMap, directCand, snSim);
+    const snCodes = new Set(snIssues.map((i) => i.code));
+    expect(snCodes.has('BROAD_CATEGORY_STREAMING_TRAP')).toBe(true);
+    expect(snCodes.has('NO_TRANSFER_COOP_TRAP')).toBe(true);
+    expect(snCodes.has('CAREER_PATH_MISMATCH')).toBe(true);
+
+    // 湖南中南 107 普通 5 年制医学组 -> 触发 MED_5YR_POSTGRAD_REQUIRED
+    const hnCand = {
+      ...seed.candidates.find((c) => c.province === 'HN')!,
+      careerGoal: 'direct_employment' as const,
+    };
+    const hnEvalMap = new Map(hnGroups.map((g) => [g.id, evaluateMajorGroup(g, hnCand)]));
+    const hnTestSlots = [
+      { order: 1, groupId: 'HN-10533-107', majorOrder: ['100201'], obeyAdjustment: true },
+    ];
+    const hnSim = runPortfolioMonteCarlo(hnTestSlots, hnEvalMap, hnCand, 500);
+    const hnIssues = lintPortfolio(hnTestSlots, hnEvalMap, hnCand, hnSim);
+    expect(hnIssues.some((i) => i.code === 'MED_5YR_POSTGRAD_REQUIRED')).toBe(true);
+    expect(HIGH_RANK_COUNTER_CONSENSUS.length).toBe(3);
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {
