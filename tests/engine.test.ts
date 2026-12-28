@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMajorDiscipline } from '../shared/disciplineCatalog';
+import {
+  ALL_SCIENCE_SUBCATEGORIES,
+  classifyMajorDiscipline,
+  classifyScienceSubCategory,
+} from '../shared/disciplineCatalog';
 import {
   validateMajorDetailRows,
   validateMajorGroupRows,
@@ -318,6 +322,35 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
       rankToScore(2000 + i * 2, 'HN', seed.rankBands, 2025);
     }
     expect(performance.now() - t0).toBeLessThan(80);
+  });
+
+  it('理学门类 0701-0712 全部 12 个专业类双省 100% 覆盖与防错分回归校验', () => {
+    for (const prov of ['SN', 'HN'] as const) {
+      const provGroups = seed.majorGroups.filter((g) => g.province === prov);
+      const coveredSubs = new Set<string>();
+      for (const g of provGroups) {
+        for (const m of g.majors) {
+          const sub = classifyScienceSubCategory(m.name, m.category);
+          if (sub) coveredSubs.add(sub);
+        }
+      }
+      expect(coveredSubs.size).toBe(ALL_SCIENCE_SUBCATEGORIES.length);
+      for (const sub of ALL_SCIENCE_SUBCATEGORIES) {
+        expect(coveredSubs.has(sub)).toBe(true);
+      }
+    }
+
+    // 易混理学/交叉专业精确归类校验
+    expect(classifyMajorDiscipline('地理信息科学', '地理科学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('生物信息学', '生物科学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('应用气象学', '大气科学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('空间科学与技术', '地球物理学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('核物理', '物理学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('能源化学', '化学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('海洋技术', '海洋科学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('地质学', '地质学类')).toBe('理学（数理化生统计）');
+    expect(classifyMajorDiscipline('地质工程', '地质类')).toBe('工学·土建化材与生医');
+    expect(classifyMajorDiscipline('船舶与海洋工程', '海洋工程类')).toBe('工学·机械航空与交通');
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {

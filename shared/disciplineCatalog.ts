@@ -15,10 +15,55 @@ export const ALL_DISCIPLINE_BUCKETS: DisciplineBucket[] = [
   '文学外语与新闻传播',
 ];
 
+export type ScienceSubCategory =
+  | '0701 数学类'
+  | '0702 物理学类'
+  | '0703 化学类'
+  | '0704 天文学类'
+  | '0705 地理科学类'
+  | '0706 大气科学类'
+  | '0707 海洋科学类'
+  | '0708 地球物理学类'
+  | '0709 地质学类'
+  | '0710 生物科学类'
+  | '0711 心理学类'
+  | '0712 统计学类';
+
+export const ALL_SCIENCE_SUBCATEGORIES: ScienceSubCategory[] = [
+  '0701 数学类',
+  '0702 物理学类',
+  '0703 化学类',
+  '0704 天文学类',
+  '0705 地理科学类',
+  '0706 大气科学类',
+  '0707 海洋科学类',
+  '0708 地球物理学类',
+  '0709 地质学类',
+  '0710 生物科学类',
+  '0711 心理学类',
+  '0712 统计学类',
+];
+
+const SCIENCE_SUBCATEGORY_RULES: Array<{ sub: ScienceSubCategory; pattern: RegExp }> = [
+  { sub: '0701 数学类', pattern: /数学|信息与计算科学|数理基础科学|数据计算及应用/ },
+  { sub: '0702 物理学类', pattern: /(?<!地球)物理|核物理|声学|系统科学与工程/ },
+  { sub: '0703 化学类', pattern: /(?<!地球)化学(?!工程)|应用化学|化学生物学|能源化学|分子科学与工程/ },
+  { sub: '0704 天文学类', pattern: /天文学/ },
+  { sub: '0705 地理科学类', pattern: /地理科学|自然地理|人文地理|地理信息科学/ },
+  { sub: '0706 大气科学类', pattern: /大气科学|应用气象学|气象/ },
+  { sub: '0707 海洋科学类', pattern: /海洋科学|海洋技术|海洋资源与环境/ },
+  { sub: '0708 地球物理学类', pattern: /地球物理|空间科学与技术/ },
+  { sub: '0709 地质学类', pattern: /地质学|地球化学|地球信息科学与技术/ },
+  { sub: '0710 生物科学类', pattern: /生物科学|生物技术|生物信息学|生态学|神经科学/ },
+  { sub: '0711 心理学类', pattern: /心理学/ },
+  { sub: '0712 统计学类', pattern: /统计学/ },
+];
+
 /**
  * 规则优先级经过红队回归校验：
- * 1. 先匹配“机械/轨道交通/航空船舶”（防止“机械设计制造及其自动化”被自动化误捕获、“轨道交通信号与控制”中“交通信号”触发“通信”子串误捕获）
- * 2. 精确使用“通信工程|信息与通信|通信类”替代裸“通信”
+ * 1. 先匹配教育师范/医学/法学/经管/农学/文学外语
+ * 2. 完整覆盖教育部理学 0701-0712 全部 12 个专业类（含 GIS、生物信息学、空间科学、核物理、能源化学等），排在工学之前避免误归入工科
+ * 3. 工学内先匹配“机械/轨道交通/航空船舶”（防“机械设计制造及其自动化”/“轨道交通信号与控制”误分类）
  */
 const DISCIPLINE_RULES: Array<{ bucket: DisciplineBucket; pattern: RegExp }> = [
   {
@@ -54,7 +99,7 @@ const DISCIPLINE_RULES: Array<{ bucket: DisciplineBucket; pattern: RegExp }> = [
   {
     bucket: '理学（数理化生统计）',
     pattern:
-      /数学|信息与计算|统计|物理学|应用物理|化学(?!工程)|应用化学|生物科学|生物技术|大气科学|地球物理|天文学|海洋科学|心理学|地理科学|生态学/,
+      /数学|信息与计算科学|数理基础科学|数据计算及应用|统计学|物理学|应用物理|核物理|声学|化学(?!工程)|应用化学|化学生物学|能源化学|分子科学|天文学|地理科学|自然地理|人文地理|地理信息科学|大气科学|应用气象学|海洋科学|海洋技术|海洋资源|地球物理|空间科学与技术|地质学|地球化学|地球信息科学|生物科学|生物技术|生物信息学|生态学|神经科学|心理学/,
   },
   {
     bucket: '工学·机械航空与交通',
@@ -73,7 +118,7 @@ const DISCIPLINE_RULES: Array<{ bucket: DisciplineBucket; pattern: RegExp }> = [
   {
     bucket: '工学·土建化材与生医',
     pattern:
-      /土木|建筑|城乡规划|风景园林|水利|化工|化学工程|制药|材料|高分子|环境|地质|采矿|矿业|冶金|食品|生物医学工程|安全工程|轻工|纺织/,
+      /土木|建筑|城乡规划|风景园林|水利|化工|化学工程|制药|材料|高分子|环境|地质工程|采矿|矿业|冶金|食品|生物医学工程|安全工程|轻工|纺织/,
   },
 ];
 
@@ -91,4 +136,21 @@ export function classifyMajorDiscipline(
     }
   }
   return '工学·土建化材与生医';
+}
+
+/**
+ * 细分识别教育部理学门类 0701-0712 全部 12 个专业类（非理学或师范类返回 null）
+ */
+export function classifyScienceSubCategory(
+  majorName: string,
+  category = '',
+): ScienceSubCategory | null {
+  if (classifyMajorDiscipline(majorName, category) !== '理学（数理化生统计）') {
+    return null;
+  }
+  const combined = `${majorName} ${category}`;
+  for (const r of SCIENCE_SUBCATEGORY_RULES) {
+    if (r.pattern.test(combined)) return r.sub;
+  }
+  return null;
 }
