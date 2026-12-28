@@ -49,6 +49,7 @@ import {
 } from '../server/policyWatcher';
 import { ALL_147_DOUBLE_FIRST_CLASS } from '../server/seedDoubleFirstClassCatalog';
 import { createInitialSeedState } from '../server/seedData';
+import { browserLocalApi } from '../src/localEngine';
 
 describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉回归基线）', () => {
   const seed = createInitialSeedState();
@@ -769,5 +770,30 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
         expect(Array.isArray(issues)).toBe(true);
       }
     }
+  });
+
+  it('纯前端离线分享版引擎：零后端启动、独立隐私存储与JSON备份剥离API Key验证', async () => {
+    await browserLocalApi.resetDemo();
+    const boot = await browserLocalApi.bootstrap();
+    expect(boot.majorGroups.length).toBeGreaterThanOrEqual(340);
+    expect(boot.candidates.length).toBe(2);
+
+    // 修改模考分数与写入测试 LLM Key，验证导出 JSON 备份时强制剥离明文 Key
+    await browserLocalApi.updateLlmSettings({ enabled: true, apiKey: 'sk-test-secret-12345' });
+    const backupJson = browserLocalApi.exportWorkspaceBackup();
+    expect(backupJson).not.toContain('sk-test-secret-12345');
+
+    // 验证纯前端 Staging 签核与 JSON 恢复
+    const staged = await browserLocalApi.stageProvinceRule({
+      province: 'SN',
+      maxParallelGroups: 48,
+      sourceNote: '前端离线版签核测试',
+    });
+    await browserLocalApi.approvePolicyUpdate(staged.id);
+    expect((await browserLocalApi.bootstrap()).provinceRules.SN.maxParallelGroups).toBe(48);
+
+    const restored = browserLocalApi.importWorkspaceBackup(backupJson);
+    expect(restored.majorGroups).toBe(boot.majorGroups.length);
+    expect((await browserLocalApi.bootstrap()).provinceRules.SN.maxParallelGroups).toBe(45);
   });
 });

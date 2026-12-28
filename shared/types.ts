@@ -619,3 +619,18 @@ export interface PendingPolicyUpdate {
     majorGroup?: MajorGroup | null;
   };
 }
+
+export interface WorkspaceState {
+  version: number;
+  dataNotice: string;
+  rankBands: RankBandEntry[];
+  majorGroups: MajorGroup[];
+  candidates: CandidateProfile[];
+  plans: PortfolioPlan[];
+  brochureReports: Record<string, BrochureAuditReport>;
+  completedMilestones: string[];
+  provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
+  policySources: PolicySourceConfig[];
+  pendingUpdates: PendingPolicyUpdate[];
+  llmSettings: LlmSettings;
+}

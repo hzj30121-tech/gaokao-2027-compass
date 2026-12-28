@@ -17,6 +17,7 @@ import type {
   SubjectRequirement,
 } from '@shared/types';
 import type { ProvinceRuleConfig } from '@shared/provinceRules';
+import { browserLocalApi, getCsvTemplateContent } from './localEngine';
 
 export interface BootstrapPayload {
   dataNotice: string;
@@ -33,11 +34,30 @@ export interface BootstrapPayload {
   llmSettings: LlmSettings & { hasApiKey?: boolean };
 }
 
+/**
+ * 双模式运行开关：
+ * - 静态部署分享版（VITE_STATIC_MODE=true）或后端不可达时，自动切至浏览器 localStorage 引擎（每人独立、100% 隐私隔离不串台）
+ * - 本地开发（npm run dev）优先连接本机 Express 服务端（支持本地文件存储与服务端官网联网巡检）
+ */
+const FORCE_STATIC =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_STATIC_MODE === 'true';
+
+let runtimeStaticMode = FORCE_STATIC;
+
+export function isStaticShareMode(): boolean {
+  return runtimeStaticMode;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(`NON_JSON_RESPONSE_${res.status}`);
+  }
   const data = await res.json();
   if (!res.ok) {
     throw data;
@@ -46,80 +66,134 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  bootstrap: () => requestJson<BootstrapPayload>('/api/bootstrap'),
+  bootstrap: async (): Promise<BootstrapPayload> => {
+    if (runtimeStaticMode) {
+      return browserLocalApi.bootstrap();
+    }
+    try {
+      return await requestJson<BootstrapPayload>('/api/bootstrap');
+    } catch {
+      // 托管到纯静态空间（无 Node 后端）时自动无缝降级至浏览器本地引擎
+      runtimeStaticMode = true;
+      return browserLocalApi.bootstrap();
+    }
+  },
+
   updateCandidate: (id: string, patch: Partial<CandidateProfile>) =>
-    requestJson<CandidateProfile>(`/api/candidates/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(patch),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.updateCandidate(id, patch)
+      : requestJson<CandidateProfile>(`/api/candidates/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        }),
+
   createCandidate: (body: { name: string; province: ProvinceCode; normalScore: number }) =>
-    requestJson<CandidateProfile>('/api/candidates', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.createCandidate(body)
+      : requestJson<CandidateProfile>('/api/candidates', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   savePlan: (id: string, patch: Partial<PortfolioPlan>) =>
-    requestJson<PortfolioPlan>(`/api/plans/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(patch),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.savePlan(id, patch)
+      : requestJson<PortfolioPlan>(`/api/plans/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        }),
+
   deletePlan: (id: string) =>
-    requestJson<{ ok: boolean; deletedId: string }>(`/api/plans/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.deletePlan(id)
+      : requestJson<{ ok: boolean; deletedId: string }>(`/api/plans/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        }),
+
   generatePlan: (candidateId: string, preset: '名校优先' | '专业优先' | '均衡策略') =>
-    requestJson<PortfolioPlan>('/api/plans/generate', {
-      method: 'POST',
-      body: JSON.stringify({ candidateId, preset, maxSlots: 12 }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.generatePlan(candidateId, preset)
+      : requestJson<PortfolioPlan>('/api/plans/generate', {
+          method: 'POST',
+          body: JSON.stringify({ candidateId, preset, maxSlots: 12 }),
+        }),
+
   generateElitePlan: (candidateId: string, preset: EliteStrategyPreset, maxSlots = 15) =>
-    requestJson<PortfolioPlan>('/api/plans/generate-elite', {
-      method: 'POST',
-      body: JSON.stringify({ candidateId, preset, maxSlots }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.generateElitePlan(candidateId, preset, maxSlots)
+      : requestJson<PortfolioPlan>('/api/plans/generate-elite', {
+          method: 'POST',
+          body: JSON.stringify({ candidateId, preset, maxSlots }),
+        }),
+
   toggleMilestone: (milestoneId: string) =>
-    requestJson<{ completedMilestones: string[] }>('/api/timeline/toggle', {
-      method: 'PUT',
-      body: JSON.stringify({ milestoneId }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.toggleMilestone(milestoneId)
+      : requestJson<{ completedMilestones: string[] }>('/api/timeline/toggle', {
+          method: 'PUT',
+          body: JSON.stringify({ milestoneId }),
+        }),
+
   batchAuditBrochures: (groupIds: string[]) =>
-    requestJson<{
-      auditedCount: number;
-      skippedCount: number;
-      brochureReports: Record<string, BrochureAuditReport>;
-    }>('/api/brochure/batch-audit', {
-      method: 'POST',
-      body: JSON.stringify({ groupIds }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.batchAuditBrochures(groupIds)
+      : requestJson<{
+          auditedCount: number;
+          skippedCount: number;
+          brochureReports: Record<string, BrochureAuditReport>;
+        }>('/api/brochure/batch-audit', {
+          method: 'POST',
+          body: JSON.stringify({ groupIds }),
+        }),
+
   simulate: (candidateId: string, slots: PortfolioSlot[], iterations = 4000) =>
-    requestJson<{ simulation: MonteCarloResult; lintIssues: LintIssue[] }>('/api/simulate', {
-      method: 'POST',
-      body: JSON.stringify({ candidateId, slots, iterations }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.simulate(candidateId, slots, iterations)
+      : requestJson<{ simulation: MonteCarloResult; lintIssues: LintIssue[] }>('/api/simulate', {
+          method: 'POST',
+          body: JSON.stringify({ candidateId, slots, iterations }),
+        }),
+
   auditBrochure: (body: { universityName: string; rawText: string; groupId?: string }) =>
-    requestJson<BrochureAuditReport>('/api/brochure/audit', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.auditBrochure(body)
+      : requestJson<BrochureAuditReport>('/api/brochure/audit', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   updateLlmSettings: (patch: Partial<LlmSettings>) =>
-    requestJson<LlmSettings & { hasApiKey?: boolean }>('/api/settings/llm', {
-      method: 'PUT',
-      body: JSON.stringify(patch),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.updateLlmSettings(patch)
+      : requestJson<LlmSettings & { hasApiKey?: boolean }>('/api/settings/llm', {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        }),
+
   importRankBands: (csvText: string) =>
-    requestJson<ImportValidationResult<RankBandEntry>>('/api/import/rank-bands', {
-      method: 'POST',
-      body: JSON.stringify({ csvText }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.importRankBands(csvText)
+      : requestJson<ImportValidationResult<RankBandEntry>>('/api/import/rank-bands', {
+          method: 'POST',
+          body: JSON.stringify({ csvText }),
+        }),
+
   importMajorGroups: (csvText: string, mode: 'merge' | 'replace' = 'merge') =>
-    requestJson<ImportValidationResult<MajorGroup>>('/api/import/major-groups', {
-      method: 'POST',
-      body: JSON.stringify({ csvText, mode }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.importMajorGroups(csvText, mode)
+      : requestJson<ImportValidationResult<MajorGroup>>('/api/import/major-groups', {
+          method: 'POST',
+          body: JSON.stringify({ csvText, mode }),
+        }),
+
   importMajorDetails: (csvText: string, mode: 'merge' | 'replace' = 'merge') =>
-    requestJson<ImportValidationResult<MajorGroup>>('/api/import/major-details', {
-      method: 'POST',
-      body: JSON.stringify({ csvText, mode }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.importMajorDetails(csvText, mode)
+      : requestJson<ImportValidationResult<MajorGroup>>('/api/import/major-details', {
+          method: 'POST',
+          body: JSON.stringify({ csvText, mode }),
+        }),
+
   quickAddMajorGroup: (body: {
     province: ProvinceCode;
     batchType?: string;
@@ -139,11 +213,13 @@ export const api = {
     tuition?: number;
     majorsText: string;
   }) =>
-    requestJson<MajorGroup>('/api/major-groups/quick-add', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  // 方案 B：2027 政策信源雷达 + Staging 审批回滚
+    runtimeStaticMode
+      ? browserLocalApi.quickAddMajorGroup(body)
+      : requestJson<MajorGroup>('/api/major-groups/quick-add', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   addPolicySource: (body: {
     name: string;
     province: ProvinceCode | 'ALL';
@@ -152,26 +228,35 @@ export const api = {
     expectedWindow?: string;
     targetUniversityName?: string;
   }) =>
-    requestJson<PolicySourceConfig>('/api/policy/sources', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.addPolicySource(body)
+      : requestJson<PolicySourceConfig>('/api/policy/sources', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   togglePolicySource: (id: string) =>
-    requestJson<{ policySources: PolicySourceConfig[] }>(
-      `/api/policy/sources/${encodeURIComponent(id)}/toggle`,
-      { method: 'PUT' },
-    ),
+    runtimeStaticMode
+      ? browserLocalApi.togglePolicySource(id)
+      : requestJson<{ policySources: PolicySourceConfig[] }>(
+          `/api/policy/sources/${encodeURIComponent(id)}/toggle`,
+          { method: 'PUT' },
+        ),
+
   checkPolicySources: (sourceId?: string) =>
-    requestJson<{
-      checkedCount: number;
-      changedCount: number;
-      manualRequiredCount: number;
-      policySources: PolicySourceConfig[];
-      pendingUpdates: PendingPolicyUpdate[];
-    }>('/api/policy/check', {
-      method: 'POST',
-      body: JSON.stringify(sourceId ? { sourceId } : {}),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.checkPolicySources(sourceId)
+      : requestJson<{
+          checkedCount: number;
+          changedCount: number;
+          manualRequiredCount: number;
+          policySources: PolicySourceConfig[];
+          pendingUpdates: PendingPolicyUpdate[];
+        }>('/api/policy/check', {
+          method: 'POST',
+          body: JSON.stringify(sourceId ? { sourceId } : {}),
+        }),
+
   stageProvinceRule: (body: {
     province: ProvinceCode;
     maxParallelGroups?: number;
@@ -181,20 +266,26 @@ export const api = {
     sourceNote: string;
     sourceUrl?: string;
   }) =>
-    requestJson<PendingPolicyUpdate>('/api/policy/stage/province-rule', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.stageProvinceRule(body)
+      : requestJson<PendingPolicyUpdate>('/api/policy/stage/province-rule', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   stageBrochureUpdate: (body: {
     groupId: string;
     newBrochureText: string;
     sourceUrl?: string;
     sourceNote?: string;
   }) =>
-    requestJson<PendingPolicyUpdate>('/api/policy/stage/brochure', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.stageBrochureUpdate(body)
+      : requestJson<PendingPolicyUpdate>('/api/policy/stage/brochure', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   stageMajorGroupPatch: (body: {
     groupId: string;
     currentPlanCount?: number;
@@ -205,23 +296,78 @@ export const api = {
     sourceUrl?: string;
     sourceNote?: string;
   }) =>
-    requestJson<PendingPolicyUpdate>('/api/policy/stage/major-group', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.stageMajorGroupPatch(body)
+      : requestJson<PendingPolicyUpdate>('/api/policy/stage/major-group', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+
   approvePolicyUpdate: (id: string, reviewNote?: string) =>
-    requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ reviewNote }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.approvePolicyUpdate(id, reviewNote)
+      : requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({ reviewNote }),
+        }),
+
   rejectPolicyUpdate: (id: string, reviewNote?: string) =>
-    requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/reject`, {
-      method: 'POST',
-      body: JSON.stringify({ reviewNote }),
-    }),
+    runtimeStaticMode
+      ? browserLocalApi.rejectPolicyUpdate(id, reviewNote)
+      : requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ reviewNote }),
+        }),
+
   rollbackPolicyUpdate: (id: string) =>
-    requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/rollback`, {
-      method: 'POST',
-    }),
-  resetDemo: () => requestJson<{ ok: boolean }>('/api/reset-demo', { method: 'POST' }),
+    runtimeStaticMode
+      ? browserLocalApi.rollbackPolicyUpdate(id)
+      : requestJson<PendingPolicyUpdate>(`/api/policy/updates/${encodeURIComponent(id)}/rollback`, {
+          method: 'POST',
+        }),
+
+  resetDemo: () =>
+    runtimeStaticMode
+      ? browserLocalApi.resetDemo()
+      : requestJson<{ ok: boolean }>('/api/reset-demo', { method: 'POST' }),
+
+  downloadCsvTemplate: (kind: 'rank-band' | 'major-detail' | 'major-group') => {
+    const { filename, content } = getCsvTemplateContent(kind);
+    const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  exportPersonalBackupJson: async (): Promise<string> => {
+    if (runtimeStaticMode) {
+      return browserLocalApi.exportWorkspaceBackup();
+    }
+    const payload = await requestJson<BootstrapPayload>('/api/bootstrap');
+    return JSON.stringify(
+      {
+        version: 10,
+        dataNotice: payload.dataNotice,
+        rankBands: payload.rankBands,
+        majorGroups: payload.majorGroups,
+        candidates: payload.candidates,
+        plans: payload.plans,
+        brochureReports: payload.brochureReports,
+        completedMilestones: payload.completedMilestones,
+        provinceRulesOverrides: payload.provinceRulesOverrides,
+        policySources: payload.policySources,
+        pendingUpdates: payload.pendingUpdates,
+        llmSettings: { ...payload.llmSettings, apiKey: '' },
+      },
+      null,
+      2,
+    );
+  },
+
+  importPersonalBackupJson: async (rawJson: string) => {
+    return browserLocalApi.importWorkspaceBackup(rawJson);
+  },
 };

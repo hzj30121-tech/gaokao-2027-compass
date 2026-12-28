@@ -17,7 +17,7 @@ import type {
   ImportValidationIssue,
   PortfolioPlan,
 } from '@shared/types';
-import { api } from '../api';
+import { api, isStaticShareMode } from '../api';
 
 interface DataImportCompareTabProps {
   candidate: CandidateProfile;
@@ -245,30 +245,30 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <a
-              href="/api/templates/rank-band"
-              download="rank-band-template.csv"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+            <button
+              type="button"
+              onClick={() => api.downloadCsvTemplate('rank-band')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               下载一分一段模板
-            </a>
-            <a
-              href="/api/templates/major-detail"
-              download="major-detail-25-26-template.csv"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold"
+            </button>
+            <button
+              type="button"
+              onClick={() => api.downloadCsvTemplate('major-detail')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               下载物理类逐专业明细模板（推荐）
-            </a>
-            <a
-              href="/api/templates/major-group"
-              download="major-group-template.csv"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+            </button>
+            <button
+              type="button"
+              onClick={() => api.downloadCsvTemplate('major-group')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               下载专业组模板
-            </a>
+            </button>
             <button
               type="button"
               onClick={handleResetDemo}
@@ -394,6 +394,70 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             ))}
           </div>
         )}
+      </div>
+
+      {/* 3. 个人档案隐私隔离说明与 JSON 一键备份/恢复（换设备或防清缓存丢失） */}
+      <div className="bg-white rounded-xl border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs no-print">
+        <div className="space-y-0.5 text-xs">
+          <div className="font-bold text-emerald-950">
+            个人档案本地隐私备份（JSON）·{' '}
+            {isStaticShareMode()
+              ? '当前为纯前端浏览器独立存储模式（每人互不干扰）'
+              : '当前为本机工作站服务模式'}
+          </div>
+          <p className="text-slate-600">
+            所有模考分数、志愿方案与自定义导入仅保存在您自己的设备中（导出备份会自动剔除 API Key）。换电脑/手机或清理浏览器缓存前可随时导出存档。
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={async () => {
+              const json = await api.exportPersonalBackupJson();
+              const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `gaokao-2027-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+              setStatusMsg('已导出个人完整档案 JSON 备份（不含任何 API Key）。');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            导出个人备份 (.json)
+          </button>
+          {isStaticShareMode() && (
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              导入恢复备份 (.json)
+              <input
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = async () => {
+                    try {
+                      const info = await api.importPersonalBackupJson(String(reader.result || ''));
+                      setStatusMsg(
+                        `已恢复个人档案备份（${info.candidates} 名考生 · ${info.plans} 套方案 · ${info.majorGroups} 个专业组）。`,
+                      );
+                      onDataChanged();
+                    } catch (err: unknown) {
+                      const msg = (err as { error?: string })?.error || '备份文件格式无效';
+                      setStatusMsg(msg);
+                    }
+                  };
+                  reader.readAsText(file, 'utf-8');
+                }}
+              />
+            </label>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import {
   computeBrochureDiff,
   computeMajorGroupPatchDiff,
@@ -16,9 +15,9 @@ import type {
   ProvinceCode,
   ProvinceRuleOverride,
   SubjectRequirement,
+  WorkspaceState,
 } from '../shared/types';
 import { runDeterministicBrochureAudit } from './brochureDueDiligence';
-import type { WorkspaceState } from './store';
 
 export function buildDefaultPolicySources(): PolicySourceConfig[] {
   return [
@@ -121,8 +120,20 @@ export function buildDefaultPolicySources(): PolicySourceConfig[] {
   ];
 }
 
+/**
+ * 浏览器/Node 同构确定性 64-bit 双段 FNV-1a 内容指纹（16位十六进制，零 Node 内置模块依赖）
+ */
 export function sha256Text(text: string): string {
-  return crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 export interface FetchProbeResponse {

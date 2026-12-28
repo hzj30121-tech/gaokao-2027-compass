@@ -24,7 +24,7 @@ import type {
   PortfolioSlot,
   ProvinceCode,
 } from '@shared/types';
-import { api, type BootstrapPayload } from './api';
+import { api, isStaticShareMode, type BootstrapPayload } from './api';
 import { CandidateHeader } from './components/CandidateHeader';
 import { ScoreLookupTab } from './components/ScoreLookupTab';
 import { UniversityLookupTab } from './components/UniversityLookupTab';
@@ -579,13 +579,26 @@ export function App() {
           />
         )}
       </main>
-      <footer className="no-print border-t border-slate-200/80 bg-white/70 mt-8">
+      <footer className="no-print border-t border-slate-200/80 bg-white/75 mt-8">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-700">
+              2027 高考志愿决策工作站 · 陕西 / 湖南 物化生
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full font-semibold ${
+                isStaticShareMode()
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+              }`}
+            >
+              {isStaticShareMode()
+                ? '在线分享隐私隔离模式（数据仅存于您的浏览器）'
+                : '本机全功能决策服务模式'}
+            </span>
+          </div>
           <span>
-            2027 高考志愿决策工作站 · 陕西 / 湖南 物化生（39所985 · 116所211 · 148双一流全覆盖）
-          </span>
-          <span>
-            确定性位次/蒙特卡洛引擎 · 严禁AI参与分数线计算 · 所有章程条款强制原文逐字验真
+            公益辅助工具 · 仅标注“✓ 25/26 实录投档校准”为实录值，正式填报请以 2027 省考试院终版计划为准
           </span>
         </div>
       </footer>

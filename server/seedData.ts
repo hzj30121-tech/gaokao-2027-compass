@@ -8,6 +8,7 @@ import type {
   PortfolioPlan,
   ProvinceCode,
   RankBandEntry,
+  WorkspaceState,
 } from '../shared/types';
 import { buildDefaultPolicySources } from './policyWatcher';
 import { buildBranchCampusMajorGroups } from './seedBranchCampuses';
@@ -15,7 +16,6 @@ import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalo
 import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
 import { buildHunanRealCalibratedGroups } from './seedHunanGroups';
 import { buildFullScienceMajorGroups } from './seedScienceGroups';
-import type { WorkspaceState } from './store';
 
 /**
  * 基于 2025 / 2026 陕西省、湖南省公开一分一段表官方关键分段锚点构建逐分位次表
@@ -1761,6 +1761,8 @@ export function createInitialSeedState(): WorkspaceState {
     });
   }
 
+  const env = typeof process !== 'undefined' && process.env ? process.env : {};
+
   return {
     version: 10,
     dataNotice:
@@ -1776,9 +1778,9 @@ export function createInitialSeedState(): WorkspaceState {
     pendingUpdates: [],
     llmSettings: {
       enabled: false,
-      baseUrl: process.env.LLM_BASE_URL || 'https://api.openai.com/v1',
-      apiKey: process.env.LLM_API_KEY || '',
-      model: process.env.LLM_MODEL || 'gpt-4o-mini',
+      baseUrl: env.LLM_BASE_URL || 'https://api.openai.com/v1',
+      apiKey: env.LLM_API_KEY || '',
+      model: env.LLM_MODEL || 'gpt-4o-mini',
     },
   };
 }

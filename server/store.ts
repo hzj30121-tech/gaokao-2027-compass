@@ -1,34 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type {
-  BrochureAuditReport,
-  CandidateProfile,
-  LlmSettings,
-  MajorGroup,
-  PendingPolicyUpdate,
-  PolicySourceConfig,
-  PortfolioPlan,
-  ProvinceCode,
-  ProvinceRuleOverride,
-  RankBandEntry,
-} from '../shared/types';
+import type { WorkspaceState } from '../shared/types';
 import { buildDefaultPolicySources } from './policyWatcher';
 import { createInitialSeedState } from './seedData';
 
-export interface WorkspaceState {
-  version: number;
-  dataNotice: string;
-  rankBands: RankBandEntry[];
-  majorGroups: MajorGroup[];
-  candidates: CandidateProfile[];
-  plans: PortfolioPlan[];
-  brochureReports: Record<string, BrochureAuditReport>;
-  completedMilestones: string[];
-  provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
-  policySources: PolicySourceConfig[];
-  pendingUpdates: PendingPolicyUpdate[];
-  llmSettings: LlmSettings;
-}
+export type { WorkspaceState };
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'user-state.json');
