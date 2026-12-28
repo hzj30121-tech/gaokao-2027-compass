@@ -217,6 +217,13 @@ export function App() {
     }
   };
 
+  const handleDeletePlan = async (planId: string) => {
+    await api.deletePlan(planId);
+    setData((prev) =>
+      prev ? { ...prev, plans: prev.plans.filter((p) => p.id !== planId) } : prev,
+    );
+  };
+
   const handleToggleMilestone = async (milestoneId: string) => {
     const res = await api.toggleMilestone(milestoneId);
     setData((prev) => (prev ? { ...prev, completedMilestones: res.completedMilestones } : prev));
@@ -414,6 +421,7 @@ export function App() {
             auditedBrochureCount={auditedBrochureCountInPlan}
             batchAuditing={batchAuditing}
             onSelectPlan={setActivePlanId}
+            onDeletePlan={handleDeletePlan}
             onUpdateSlots={handleUpdateSlots}
             onGenerateElitePreset={(preset) => handleGenerateElitePreset(preset, false)}
             onBatchAuditBrochures={handleBatchAuditBrochures}

@@ -55,6 +55,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(patch),
     }),
+  deletePlan: (id: string) =>
+    requestJson<{ ok: boolean; deletedId: string }>(`/api/plans/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   generatePlan: (candidateId: string, preset: '名校优先' | '专业优先' | '均衡策略') =>
     requestJson<PortfolioPlan>('/api/plans/generate', {
       method: 'POST',

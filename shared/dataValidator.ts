@@ -281,8 +281,10 @@ export function validateMajorDetailRows(
     const tuition = Number(row.tuition || 5500);
     const minRank2026 = Number(row.minRank2026);
     const minScore2026 = Number(row.minScore2026 || 0);
-    const minRank2025 = Number(row.minRank2025 || minRank2026);
-    const minScore2025 = Number(row.minScore2025 || 0);
+    // 防数据伪造铁律：未提供 2025 列时绝不拿 2026 位次冒充 2025 历史数据
+    const has2025Rank = Boolean((row.minRank2025 || '').trim()) && Number.isFinite(Number(row.minRank2025)) && Number(row.minRank2025) > 0;
+    const minRank2025 = has2025Rank ? Math.round(Number(row.minRank2025)) : undefined;
+    const minScore2025 = has2025Rank && Number(row.minScore2025 || 0) > 0 ? Number(row.minScore2025) : undefined;
 
     let ok = true;
     if (!VALID_PROVINCES.has(province)) {
@@ -328,8 +330,8 @@ export function validateMajorDetailRows(
       lastYearMinScore: minScore2026 > 0 ? minScore2026 : undefined,
       history2026Rank: Math.round(minRank2026),
       history2026Score: minScore2026 > 0 ? minScore2026 : undefined,
-      history2025Rank: Number.isFinite(minRank2025) && minRank2025 > 0 ? Math.round(minRank2025) : Math.round(minRank2026),
-      history2025Score: minScore2025 > 0 ? minScore2025 : undefined,
+      history2025Rank: minRank2025,
+      history2025Score: minScore2025,
       employmentScore: 80,
       postgradFriendly: 80,
       tags: ['官方专业明细导入'],
@@ -341,6 +343,26 @@ export function validateMajorDetailRows(
         cityTierRaw === '一线' || cityTierRaw === '新一线' || cityTierRaw === '省会/二线'
           ? cityTierRaw
           : '其他';
+      const historyList: MajorGroup['history'] = [
+        {
+          year: 2026,
+          minScore: minScore2026 || 0,
+          minRank: majorItem.history2026Rank!,
+          planCount: majorItem.planCount,
+          majors: [majorName],
+          subjectReq,
+        },
+      ];
+      if (minRank2025 !== undefined) {
+        historyList.push({
+          year: 2025,
+          minScore: minScore2025 || 0,
+          minRank: minRank2025,
+          planCount: majorItem.planCount,
+          majors: [majorName],
+          subjectReq,
+        });
+      }
       grouped.set(groupId, {
         id: groupId,
         province,
@@ -362,43 +384,39 @@ export function validateMajorDetailRows(
         currentYear: 2027,
         currentPlanCount: majorItem.planCount,
         majors: [majorItem],
-        history: [
-          {
-            year: 2026,
-            minScore: minScore2026 || 600,
-            minRank: majorItem.history2026Rank!,
-            planCount: majorItem.planCount,
-            majors: [majorName],
-            subjectReq,
-          },
-          {
-            year: 2025,
-            minScore: minScore2025 || 600,
-            minRank: majorItem.history2025Rank!,
-            planCount: majorItem.planCount,
-            majors: [majorName],
-            subjectReq,
-          },
-        ],
+        history: historyList,
         isDemoData: false,
       });
     } else {
       existing.majors.push(majorItem);
       existing.currentPlanCount += majorItem.planCount;
       const h26 = existing.history.find((h) => h.year === 2026)!;
-      const h25 = existing.history.find((h) => h.year === 2025)!;
       h26.planCount += majorItem.planCount;
-      h25.planCount += majorItem.planCount;
       if (!h26.majors.includes(majorName)) h26.majors.push(majorName);
-      if (!h25.majors.includes(majorName)) h25.majors.push(majorName);
-      // 专业组最低投档位次 = 组内最大位次数值（最靠后的专业线）
       if (majorItem.history2026Rank! > h26.minRank) {
         h26.minRank = majorItem.history2026Rank!;
         if (minScore2026 > 0) h26.minScore = minScore2026;
       }
-      if (majorItem.history2025Rank! > h25.minRank) {
-        h25.minRank = majorItem.history2025Rank!;
-        if (minScore2025 > 0) h25.minScore = minScore2025;
+      if (minRank2025 !== undefined) {
+        let h25 = existing.history.find((h) => h.year === 2025);
+        if (!h25) {
+          h25 = {
+            year: 2025,
+            minScore: minScore2025 || 0,
+            minRank: minRank2025,
+            planCount: majorItem.planCount,
+            majors: [majorName],
+            subjectReq,
+          };
+          existing.history.push(h25);
+        } else {
+          h25.planCount += majorItem.planCount;
+          if (!h25.majors.includes(majorName)) h25.majors.push(majorName);
+          if (minRank2025 > h25.minRank) {
+            h25.minRank = minRank2025;
+            if (minScore2025) h25.minScore = minScore2025;
+          }
+        }
       }
     }
   });

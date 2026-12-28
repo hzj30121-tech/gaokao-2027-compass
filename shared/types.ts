@@ -404,14 +404,14 @@ export type MajorHistoryVerdict =
 export interface MajorHistoricalMatch {
   major: MajorItem;
   discipline: DisciplineBucket;
-  rank2026: number;
-  score2026: number;
-  rank2025: number;
-  score2025: number;
-  admitted2026: boolean;
-  admitted2025: boolean;
-  rankMargin2026: number;
-  rankMargin2025: number;
+  rank2026: number | null;
+  score2026: number | null;
+  rank2025: number | null;
+  score2025: number | null;
+  admitted2026: boolean | null;
+  admitted2025: boolean | null;
+  rankMargin2026: number | null;
+  rankMargin2025: number | null;
   verdict: MajorHistoryVerdict;
   isBlacklisted: boolean;
   isPreferred: boolean;

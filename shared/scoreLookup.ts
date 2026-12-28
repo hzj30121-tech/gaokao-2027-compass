@@ -24,9 +24,7 @@ function inferMajorHistoricalRanks(
   group: MajorGroup,
   groupMinRank2026: number | null,
   groupMinRank2025: number | null,
-): Map<string, { rank2026: number; rank2025: number }> {
-  const base26 = groupMinRank2026 ?? groupMinRank2025 ?? 10000;
-  const base25 = groupMinRank2025 ?? groupMinRank2026 ?? 10000;
+): Map<string, { rank2026: number | null; rank2025: number | null }> {
   const sortedByPopularity = [...group.majors].sort(
     (a, b) =>
       b.employmentScore * 0.7 +
@@ -45,20 +43,21 @@ function inferMajorHistoricalRanks(
         sortedByPopularity[sortedByPopularity.length - 1].postgradFriendly * 0.3
       : maxPop;
 
-  const map = new Map<string, { rank2026: number; rank2025: number }>();
+  const map = new Map<string, { rank2026: number | null; rank2025: number | null }>();
   for (const m of group.majors) {
-    if (m.history2026Rank && m.history2025Rank) {
-      map.set(m.majorCode, { rank2026: m.history2026Rank, rank2025: m.history2025Rank });
-      continue;
-    }
     const pop = m.employmentScore * 0.7 + m.postgradFriendly * 0.3;
-    // 组内最冷门专业贴近专业组最低位次；最热门专业比最低位次收紧 12%~24%
     const rel = maxPop > minPop ? (pop - minPop) / (maxPop - minPop) : 0;
     const tightenFactor = 1 - rel * (group.majors.length > 1 ? 0.2 : 0);
-    map.set(m.majorCode, {
-      rank2026: m.history2026Rank ?? Math.max(10, Math.round(base26 * tightenFactor)),
-      rank2025: m.history2025Rank ?? Math.max(10, Math.round(base25 * tightenFactor)),
-    });
+
+    const rank2026 =
+      m.history2026Rank ??
+      (groupMinRank2026 !== null ? Math.max(10, Math.round(groupMinRank2026 * tightenFactor)) : null);
+    // 防数据伪造：仅当专业本身或该专业组存在真实 2025 记录时才推导 2025 线，绝不把 2026 线伪造成 2025 线
+    const rank2025 =
+      m.history2025Rank ??
+      (groupMinRank2025 !== null ? Math.max(10, Math.round(groupMinRank2025 * tightenFactor)) : null);
+
+    map.set(m.majorCode, { rank2026, rank2025 });
   }
   return map;
 }
@@ -148,23 +147,25 @@ export function lookupHistoricalAdmissionsByScore(params: {
       verdict = '历史线偏高（需超常发挥）';
     }
 
-    // 逐专业回测 25 & 26 历史可录情况
+    // 逐专业回测 25 & 26 历史可录情况（缺失某年数据时诚实保留 null，严禁伪造）
     const majorRanks = inferMajorHistoricalRanks(group, groupMinRank2026, groupMinRank2025);
     const majorMatches: MajorHistoricalMatch[] = group.majors.map((major) => {
       const r = majorRanks.get(major.majorCode)!;
       const score2026 =
-        major.history2026Score ?? rankToScore(r.rank2026, province, rankBands, 2026);
+        major.history2026Score ??
+        (r.rank2026 !== null ? rankToScore(r.rank2026, province, rankBands, 2026) : null);
       const score2025 =
-        major.history2025Score ?? rankToScore(r.rank2025, province, rankBands, 2025);
-      const mMargin26 = r.rank2026 - targetRank;
-      const mMargin25 = r.rank2025 - targetRank;
-      const admitted2026 = mMargin26 >= 0;
-      const admitted2025 = mMargin25 >= 0;
+        major.history2025Score ??
+        (r.rank2025 !== null ? rankToScore(r.rank2025, province, rankBands, 2025) : null);
+      const mMargin26 = r.rank2026 !== null ? r.rank2026 - targetRank : null;
+      const mMargin25 = r.rank2025 !== null ? r.rank2025 - targetRank : null;
+      const admitted2026 = mMargin26 !== null ? mMargin26 >= 0 : null;
+      const admitted2025 = mMargin25 !== null ? mMargin25 >= 0 : null;
 
       let mVerdict: MajorHistoryVerdict;
-      if (admitted2026 && admitted2025) {
+      if (admitted2026 === true && admitted2025 === true) {
         mVerdict = '两年稳录该专业';
-      } else if (admitted2026 || admitted2025) {
+      } else if (admitted2026 === true || admitted2025 === true) {
         mVerdict = '单年/压线可录该专业';
       } else if (admittedGroup2026 || admittedGroup2025) {
         mVerdict = '过组线·该热门专业易被调剂';
@@ -310,7 +311,8 @@ export function lookupHistoricalAdmissionsByScore(params: {
       options.sort(
         (a, b) =>
           mVerdictOrder[a.majorMatch.verdict] - mVerdictOrder[b.majorMatch.verdict] ||
-          a.majorMatch.rank2026 - b.majorMatch.rank2026,
+          (a.majorMatch.rank2026 ?? a.majorMatch.rank2025 ?? 999999) -
+            (b.majorMatch.rank2026 ?? b.majorMatch.rank2025 ?? 999999),
       );
       const bothYearsSafeSchools = options.filter(
         (o) => o.majorMatch.verdict === '两年稳录该专业',

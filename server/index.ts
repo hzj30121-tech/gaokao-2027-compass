@@ -88,13 +88,14 @@ app.put('/api/candidates/:id', (req, res) => {
       scenarios: patch.scenarios ? { ...current.scenarios, ...patch.scenarios } : current.scenarios,
       weights: patch.weights ? { ...current.weights, ...patch.weights } : current.weights,
     };
-    // 分数变化时自动根据一分一段表刷新对应位次（若未手动指定位次覆盖）
+    // 分数变化时自动根据 2026 最新一分一段表刷新对应位次（若未手动指定位次覆盖）
     (['optimistic', 'normal', 'conservative'] as const).forEach((key) => {
       if (patch.scenarios?.[key]?.score !== undefined && patch.scenarios?.[key]?.rank === undefined) {
         merged.scenarios[key].rank = scoreToRank(
           merged.scenarios[key].score,
           merged.province,
           draft.rankBands,
+          2026,
         );
       }
     });
@@ -121,19 +122,19 @@ app.post('/api/candidates', (req, res) => {
     subjects: ['物理', '化学', '生物'],
     scenarios: {
       optimistic: {
-        label: '超常发挥',
-        score: Math.min(720, normalScore + 22),
-        rank: scoreToRank(Math.min(720, normalScore + 22), province, state.rankBands),
+        label: '超常发挥（26口径）',
+        score: Math.min(720, normalScore + 14),
+        rank: scoreToRank(Math.min(720, normalScore + 14), province, state.rankBands, 2026),
       },
       normal: {
-        label: '正常发挥',
+        label: '正常发挥（26口径）',
         score: normalScore,
-        rank: scoreToRank(normalScore, province, state.rankBands),
+        rank: scoreToRank(normalScore, province, state.rankBands, 2026),
       },
       conservative: {
-        label: '发挥失常',
-        score: Math.max(400, normalScore - 22),
-        rank: scoreToRank(Math.max(400, normalScore - 22), province, state.rankBands),
+        label: '发挥失常（26口径）',
+        score: Math.max(400, normalScore - 16),
+        rank: scoreToRank(Math.max(400, normalScore - 16), province, state.rankBands, 2026),
       },
     },
     activeScenario: 'normal',
@@ -152,19 +153,21 @@ app.post('/api/candidates', (req, res) => {
     draft.candidates.push(newCand);
     const provGroups = draft.majorGroups.filter((g) => g.province === province);
     const evals = provGroups.map((g) => evaluateMajorGroup(g, newCand));
-    const rec = generateRecommendedSlots(evals, '均衡策略', 12);
-    draft.plans.push({
-      id: `plan-${newCand.id}-1`,
-      candidateId: newCand.id,
-      name: '均衡策略志愿表',
-      strategyPreset: '均衡策略',
-      slots: rec.map((r, i) => ({
-        order: i + 1,
-        groupId: r.groupId,
-        majorOrder: r.majorOrder,
-        obeyAdjustment: r.obeyAdjustment,
-      })),
-      updatedAt: new Date().toISOString(),
+    const presets: EliteStrategyPreset[] = [
+      '均衡攻守流',
+      '985保研名校流',
+      '核心工科就业流',
+      '医学体制稳健流',
+    ];
+    presets.forEach((preset, idx) => {
+      draft.plans.push({
+        id: `plan-${newCand.id}-${idx + 1}`,
+        candidateId: newCand.id,
+        name: `${preset}志愿表`,
+        strategyPreset: preset,
+        slots: generateEliteStrategySlots(evals, preset, newCand, 12),
+        updatedAt: new Date().toISOString(),
+      });
     });
   });
 
@@ -197,6 +200,25 @@ app.put('/api/plans/:id', (req, res) => {
     return;
   }
   res.json(saved);
+});
+
+app.delete('/api/plans/:id', (req, res) => {
+  const { id } = req.params;
+  const state = store.getState();
+  const target = state.plans.find((p) => p.id === id);
+  if (!target) {
+    res.status(404).json({ error: '未找到志愿方案' });
+    return;
+  }
+  const sameCandCount = state.plans.filter((p) => p.candidateId === target.candidateId).length;
+  if (sameCandCount <= 1) {
+    res.status(400).json({ error: '每位考生至少需保留 1 套志愿方案' });
+    return;
+  }
+  store.updateState((draft) => {
+    draft.plans = draft.plans.filter((p) => p.id !== id);
+  });
+  res.json({ ok: true, deletedId: id });
 });
 
 app.post('/api/plans/generate', (req, res) => {

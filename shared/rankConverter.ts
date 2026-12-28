@@ -5,30 +5,80 @@ import type {
   RankBandEntry,
 } from './types';
 
-function pickRowsForYear(
-  province: ProvinceCode,
-  table: RankBandEntry[],
-  year?: number,
-): { yearUsed: number | null; rows: RankBandEntry[] } {
-  const provRows = table.filter((r) => r.province === province);
-  if (provRows.length === 0) return { yearUsed: null, rows: [] };
-
-  let targetYear = year;
-  if (targetYear !== undefined) {
-    const exact = provRows.filter((r) => r.year === targetYear);
-    if (exact.length > 0) return { yearUsed: targetYear, rows: exact };
-  }
-
-  // 默认使用该省最新年份的一分一段表（2026 优先）
-  const latestYear = Math.max(...provRows.map((r) => r.year));
-  return {
-    yearUsed: latestYear,
-    rows: provRows.filter((r) => r.year === latestYear),
-  };
+interface IndexedTableBucket {
+  /** 按分数降序（即位次升序）排好序的一分一段数组 */
+  byScoreDesc: RankBandEntry[];
+  /** score -> row 快速查找表 */
+  scoreMap: Map<number, RankBandEntry>;
 }
 
 /**
- * 基于指定年份（默认最新 2026）的一分一段表，将分数转换为省内等价位次（支持线性插值）
+ * WeakMap 索引缓存：对同一 rankBands 数组引用自动建立 O(1)/O(log N) 索引，
+ * 避免在大规模专业回测（上万次查表）时反复 O(N log N) filter+sort。
+ */
+const TABLE_CACHE = new WeakMap<
+  RankBandEntry[],
+  {
+    byProvYear: Map<string, IndexedTableBucket>;
+    latestYearByProv: Map<ProvinceCode, number>;
+  }
+>();
+
+function getOrBuildIndex(table: RankBandEntry[]) {
+  const cached = TABLE_CACHE.get(table);
+  if (cached) return cached;
+
+  const rawGroups = new Map<string, RankBandEntry[]>();
+  const latestYearByProv = new Map<ProvinceCode, number>();
+
+  for (const row of table) {
+    const key = `${row.province}-${row.year}`;
+    let list = rawGroups.get(key);
+    if (!list) {
+      list = [];
+      rawGroups.set(key, list);
+    }
+    list.push(row);
+
+    const prevMax = latestYearByProv.get(row.province);
+    if (prevMax === undefined || row.year > prevMax) {
+      latestYearByProv.set(row.province, row.year);
+    }
+  }
+
+  const byProvYear = new Map<string, IndexedTableBucket>();
+  rawGroups.forEach((list, key) => {
+    const byScoreDesc = [...list].sort((a, b) => b.score - a.score);
+    const scoreMap = new Map<number, RankBandEntry>();
+    for (const r of byScoreDesc) {
+      scoreMap.set(r.score, r);
+    }
+    byProvYear.set(key, { byScoreDesc, scoreMap });
+  });
+
+  const built = { byProvYear, latestYearByProv };
+  TABLE_CACHE.set(table, built);
+  return built;
+}
+
+function getBucket(
+  province: ProvinceCode,
+  table: RankBandEntry[],
+  year?: number,
+): IndexedTableBucket | null {
+  if (table.length === 0) return null;
+  const idx = getOrBuildIndex(table);
+  if (year !== undefined) {
+    const exact = idx.byProvYear.get(`${province}-${year}`);
+    if (exact) return exact;
+  }
+  const latest = idx.latestYearByProv.get(province);
+  if (latest === undefined) return null;
+  return idx.byProvYear.get(`${province}-${latest}`) ?? null;
+}
+
+/**
+ * 基于指定年份（默认最新 2026）的一分一段表，将分数转换为省内等价位次（O(log N) 二分插值）
  */
 export function scoreToRank(
   score: number,
@@ -36,13 +86,15 @@ export function scoreToRank(
   table: RankBandEntry[],
   year?: number,
 ): number {
-  const { rows: rawRows } = pickRowsForYear(province, table, year);
-  const rows = [...rawRows].sort((a, b) => b.score - a.score);
-
-  if (rows.length === 0) {
+  const bucket = getBucket(province, table, year);
+  if (!bucket || bucket.byScoreDesc.length === 0) {
     return Math.max(1, Math.round((750 - score) * 450));
   }
 
+  const exact = bucket.scoreMap.get(score);
+  if (exact) return exact.cumulativeRank;
+
+  const rows = bucket.byScoreDesc;
   if (score >= rows[0].score) {
     return Math.max(1, rows[0].cumulativeRank);
   }
@@ -52,20 +104,21 @@ export function scoreToRank(
     return Math.round(last.cumulativeRank + diff * Math.max(200, last.count));
   }
 
-  for (let i = 0; i < rows.length - 1; i++) {
-    const high = rows[i];
-    const low = rows[i + 1];
-    if (score === high.score) return high.cumulativeRank;
-    if (score === low.score) return low.cumulativeRank;
-    if (score < high.score && score > low.score) {
-      const ratio = (high.score - score) / (high.score - low.score);
-      return Math.max(
-        1,
-        Math.round(high.cumulativeRank + ratio * (low.cumulativeRank - high.cumulativeRank)),
-      );
-    }
+  // 二分查找满足 rows[lo].score > score > rows[lo + 1].score 的相邻区间
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].score >= score) lo = mid;
+    else hi = mid;
   }
-  return last.cumulativeRank;
+  const high = rows[lo];
+  const low = rows[hi];
+  const ratio = (high.score - score) / Math.max(1e-6, high.score - low.score);
+  return Math.max(
+    1,
+    Math.round(high.cumulativeRank + ratio * (low.cumulativeRank - high.cumulativeRank)),
+  );
 }
 
 /**
@@ -77,17 +130,30 @@ export function getSameScoreCount(
   table: RankBandEntry[],
   year?: number,
 ): number {
-  const { rows: rawRows } = pickRowsForYear(province, table, year);
-  if (rawRows.length === 0) return 200;
+  const bucket = getBucket(province, table, year);
+  if (!bucket || bucket.byScoreDesc.length === 0) return 200;
   const rounded = Math.round(score);
-  const exact = rawRows.find((r) => r.score === rounded);
+  const exact = bucket.scoreMap.get(rounded);
   if (exact) return exact.count;
-  const sorted = [...rawRows].sort((a, b) => Math.abs(a.score - rounded) - Math.abs(b.score - rounded));
-  return sorted[0].count;
+
+  const rows = bucket.byScoreDesc;
+  if (rounded >= rows[0].score) return rows[0].count;
+  if (rounded <= rows[rows.length - 1].score) return rows[rows.length - 1].count;
+
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].score >= rounded) lo = mid;
+    else hi = mid;
+  }
+  return Math.abs(rows[lo].score - rounded) <= Math.abs(rows[hi].score - rounded)
+    ? rows[lo].count
+    : rows[hi].count;
 }
 
 /**
- * 反向查询：根据省内位次在指定年份（2025 或 2026）一分一段表中换算等位分
+ * 反向查询：根据省内位次在指定年份（2025 或 2026）一分一段表中换算等位分（O(log N) 二分插值）
  */
 export function rankToScore(
   rank: number,
@@ -95,27 +161,29 @@ export function rankToScore(
   table: RankBandEntry[],
   year?: number,
 ): number {
-  const { rows: rawRows } = pickRowsForYear(province, table, year);
-  const rows = [...rawRows].sort((a, b) => a.cumulativeRank - b.cumulativeRank);
-
-  if (rows.length === 0) {
+  const bucket = getBucket(province, table, year);
+  if (!bucket || bucket.byScoreDesc.length === 0) {
     return Math.max(350, Math.min(720, Math.round(750 - rank / 450)));
   }
 
+  // byScoreDesc 同时严格满足 cumulativeRank 升序
+  const rows = bucket.byScoreDesc;
   if (rank <= rows[0].cumulativeRank) return rows[0].score;
   const last = rows[rows.length - 1];
   if (rank >= last.cumulativeRank) return last.score;
 
-  for (let i = 0; i < rows.length - 1; i++) {
-    const better = rows[i];
-    const worse = rows[i + 1];
-    if (rank >= better.cumulativeRank && rank <= worse.cumulativeRank) {
-      const span = Math.max(1, worse.cumulativeRank - better.cumulativeRank);
-      const ratio = (rank - better.cumulativeRank) / span;
-      return Math.round((better.score - ratio * (better.score - worse.score)) * 10) / 10;
-    }
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].cumulativeRank <= rank) lo = mid;
+    else hi = mid;
   }
-  return last.score;
+  const better = rows[lo];
+  const worse = rows[hi];
+  const span = Math.max(1, worse.cumulativeRank - better.cumulativeRank);
+  const ratio = (rank - better.cumulativeRank) / span;
+  return Math.round((better.score - ratio * (better.score - worse.score)) * 10) / 10;
 }
 
 /**

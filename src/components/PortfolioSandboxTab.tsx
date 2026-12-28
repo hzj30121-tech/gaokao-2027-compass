@@ -33,6 +33,7 @@ interface PortfolioSandboxTabProps {
   auditedBrochureCount: number;
   batchAuditing: boolean;
   onSelectPlan: (id: string) => void;
+  onDeletePlan: (id: string) => void;
   onUpdateSlots: (slots: PortfolioSlot[]) => void;
   onGenerateElitePreset: (preset: EliteStrategyPreset) => void;
   onBatchAuditBrochures: () => void;
@@ -48,6 +49,7 @@ export const PortfolioSandboxTab: React.FC<PortfolioSandboxTabProps> = ({
   auditedBrochureCount,
   batchAuditing,
   onSelectPlan,
+  onDeletePlan,
   onUpdateSlots,
   onGenerateElitePreset,
   onBatchAuditBrochures,
@@ -117,6 +119,16 @@ export const PortfolioSandboxTab: React.FC<PortfolioSandboxTabProps> = ({
                   </option>
                 ))}
               </select>
+              {activePlan && plans.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => onDeletePlan(activePlan.id)}
+                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  title="删除当前方案"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
               <span className="text-xs text-slate-500">
                 上限 {rule.maxParallelGroups} 组 × {rule.maxMajorsPerGroup} 专业
               </span>

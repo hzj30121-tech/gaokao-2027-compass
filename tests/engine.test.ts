@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { classifyMajorDiscipline } from '../shared/disciplineCatalog';
 import {
   validateMajorDetailRows,
   validateMajorGroupRows,
@@ -267,6 +268,56 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     expect(parsedDetail.acceptedRows.length).toBe(1);
     expect(parsedDetail.acceptedRows[0].majors.length).toBe(2);
     expect(parsedDetail.acceptedRows[0].history.find((h) => h.year === 2026)!.minRank).toBe(4250);
+  });
+
+  it('红队全库体检与防数据伪造回归守卫（原则 6 & 10）', () => {
+    // 1. 零重复组 ID、零专业代码冲突、计划总和 100% 匹配
+    const groupIds = new Set<string>();
+    for (const g of seed.majorGroups) {
+      expect(groupIds.has(g.id)).toBe(false);
+      groupIds.add(g.id);
+      const sumPlan = g.majors.reduce((acc, m) => acc + m.planCount, 0);
+      expect(sumPlan).toBe(g.currentPlanCount);
+      const codes = new Set(g.majors.map((m) => m.majorCode));
+      expect(codes.size).toBe(g.majors.length);
+    }
+
+    // 2. 学科归类防错分回归断言（杜绝“机械设计制造及其自动化”/“轨道交通信号与控制”误分类）
+    expect(classifyMajorDiscipline('机械设计制造及其自动化', '机械类')).toBe('工学·机械航空与交通');
+    expect(classifyMajorDiscipline('轨道交通信号与控制', '交通运输类')).toBe('工学·机械航空与交通');
+    expect(classifyMajorDiscipline('电气工程及其自动化', '电气类')).toBe('工学·电气自动化与能源');
+    expect(classifyMajorDiscipline('通信工程', '电子信息类')).toBe('工学·电子信息与计算机');
+    expect(classifyMajorDiscipline('生物医学工程', '生物医学工程类')).toBe('工学·土建化材与生医');
+
+    // 3. 防数据伪造断言：仅含 2026 列的逐专业 CSV 绝不凭空伪造 2025 历史线
+    const only2026Csv = [
+      'province,batchType,universityCode,universityName,groupCode,subjectReq,majorName,planCount,tuition,minScore2026,minRank2026',
+      'SN,本科普通批,19999,新建测试大学,101组,物理+化学,人工智能,20,6000,630,6305',
+    ].join('\n');
+    const parsedOnly26 = validateMajorDetailRows(parseDelimitedTable(only2026Csv));
+    expect(parsedOnly26.valid).toBe(true);
+    const importedGroup = parsedOnly26.acceptedRows[0];
+    expect(importedGroup.history.some((h) => h.year === 2025)).toBe(false);
+    expect(importedGroup.majors[0].history2025Rank).toBeUndefined();
+
+    const lookupOnly26 = lookupHistoricalAdmissionsByScore({
+      inputScore: 635,
+      baseYear: 2026,
+      candidate: snCand,
+      groups: [importedGroup],
+      rankBands: seed.rankBands,
+    });
+    expect(lookupOnly26.matches[0].majorMatches[0].rank2025).toBeNull();
+    expect(lookupOnly26.matches[0].majorMatches[0].admitted2025).toBeNull();
+    expect(lookupOnly26.matches[0].majorMatches[0].admitted2026).toBe(true);
+
+    // 4. 二分查表索引性能回归：10,000 次查表必须在 80ms 内完成
+    const t0 = performance.now();
+    for (let i = 0; i < 5000; i++) {
+      scoreToRank(600 + (i % 60), 'SN', seed.rankBands, 2026);
+      rankToScore(2000 + i * 2, 'HN', seed.rankBands, 2025);
+    }
+    expect(performance.now() - t0).toBeLessThan(80);
   });
 
   it('陕/湘双省 3000-10000 扩充数据端到端一致性：所有预置专业组、考生与 4 套优选流派均无异常', () => {

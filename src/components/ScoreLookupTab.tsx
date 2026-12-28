@@ -72,10 +72,16 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
   >('可录与冲刺');
   const [keyword, setKeyword] = useState('');
   const [onlySafeNonBlacklist, setOnlySafeNonBlacklist] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(24);
 
   useEffect(() => {
     setInputScore(activeScenarioScore);
   }, [activeScenarioScore, candidate.id]);
+
+  // 筛选条件变化时重置分页，保证导入数千条官方全专业大表时依然丝滑流畅
+  useEffect(() => {
+    setVisibleLimit(24);
+  }, [viewMode, selectedDiscipline, subjectReqFilter, verdictFilter, keyword, onlySafeNonBlacklist, inputScore, baseYear]);
 
   const result = useMemo(
     () =>
@@ -545,7 +551,7 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
             </div>
           )}
 
-          {filteredMajorIndex.map((entry) => (
+          {filteredMajorIndex.slice(0, visibleLimit).map((entry) => (
             <div
               key={`${entry.discipline}-${entry.normalizedMajorName}`}
               className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5 shadow-xs"
@@ -612,30 +618,46 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
                             </div>
                           </td>
                           <td className="py-2 px-3">
-                            <span className="font-semibold text-slate-900">{mm.score2026}分</span>
-                            <span className="text-slate-500 ml-1">
-                              ({mm.rank2026.toLocaleString()}名)
-                            </span>
-                            <span
-                              className={`ml-1 font-bold ${
-                                mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {mm.admitted2026 ? '✓' : '✗'}
-                            </span>
+                            {mm.rank2026 !== null ? (
+                              <>
+                                <span className="font-semibold text-slate-900">
+                                  {mm.score2026 ?? '-'}分
+                                </span>
+                                <span className="text-slate-500 ml-1">
+                                  ({mm.rank2026.toLocaleString()}名)
+                                </span>
+                                <span
+                                  className={`ml-1 font-bold ${
+                                    mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {mm.admitted2026 ? '✓' : '✗'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-slate-400">无 26 数据</span>
+                            )}
                           </td>
                           <td className="py-2 px-3">
-                            <span className="font-semibold text-slate-900">{mm.score2025}分</span>
-                            <span className="text-slate-500 ml-1">
-                              ({mm.rank2025.toLocaleString()}名)
-                            </span>
-                            <span
-                              className={`ml-1 font-bold ${
-                                mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {mm.admitted2025 ? '✓' : '✗'}
-                            </span>
+                            {mm.rank2025 !== null ? (
+                              <>
+                                <span className="font-semibold text-slate-900">
+                                  {mm.score2025 ?? '-'}分
+                                </span>
+                                <span className="text-slate-500 ml-1">
+                                  ({mm.rank2025.toLocaleString()}名)
+                                </span>
+                                <span
+                                  className={`ml-1 font-bold ${
+                                    mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {mm.admitted2025 ? '✓' : '✗'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-slate-400">无 25 数据</span>
+                            )}
                           </td>
                           <td className="py-2 px-3">
                             <div className="flex flex-wrap items-center gap-1">
@@ -679,6 +701,24 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
               </div>
             </div>
           ))}
+          {filteredMajorIndex.length > visibleLimit && (
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((v) => v + 24)}
+                className="px-4 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-700 text-xs font-semibold hover:bg-indigo-50 cursor-pointer"
+              >
+                展开更多专业（已显示 {visibleLimit} / {filteredMajorIndex.length} 类）
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(filteredMajorIndex.length)}
+                className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-200/60 cursor-pointer"
+              >
+                显示全部
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -691,7 +731,7 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
             </div>
           )}
 
-          {filteredSchoolMatches.map((item) => {
+          {filteredSchoolMatches.slice(0, visibleLimit).map((item) => {
             const { group, evaluation } = item;
             const existingOrder = selectedGroupIds.get(group.id);
 
@@ -869,30 +909,46 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
                             {mm.major.planCount}人 · ¥{mm.major.tuition.toLocaleString()}/年
                           </td>
                           <td className="py-2 px-3">
-                            <span className="font-medium text-slate-800">{mm.score2026}分</span>
-                            <span className="text-slate-500 ml-1">
-                              ({mm.rank2026.toLocaleString()}名)
-                            </span>
-                            <span
-                              className={`ml-1.5 text-[11px] font-semibold ${
-                                mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {mm.admitted2026 ? '✓' : '✗'}
-                            </span>
+                            {mm.rank2026 !== null ? (
+                              <>
+                                <span className="font-medium text-slate-800">
+                                  {mm.score2026 ?? '-'}分
+                                </span>
+                                <span className="text-slate-500 ml-1">
+                                  ({mm.rank2026.toLocaleString()}名)
+                                </span>
+                                <span
+                                  className={`ml-1.5 text-[11px] font-semibold ${
+                                    mm.admitted2026 ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {mm.admitted2026 ? '✓' : '✗'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-slate-400">无 26 数据</span>
+                            )}
                           </td>
                           <td className="py-2 px-3">
-                            <span className="font-medium text-slate-800">{mm.score2025}分</span>
-                            <span className="text-slate-500 ml-1">
-                              ({mm.rank2025.toLocaleString()}名)
-                            </span>
-                            <span
-                              className={`ml-1.5 text-[11px] font-semibold ${
-                                mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {mm.admitted2025 ? '✓' : '✗'}
-                            </span>
+                            {mm.rank2025 !== null ? (
+                              <>
+                                <span className="font-medium text-slate-800">
+                                  {mm.score2025 ?? '-'}分
+                                </span>
+                                <span className="text-slate-500 ml-1">
+                                  ({mm.rank2025.toLocaleString()}名)
+                                </span>
+                                <span
+                                  className={`ml-1.5 text-[11px] font-semibold ${
+                                    mm.admitted2025 ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {mm.admitted2025 ? '✓' : '✗'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-slate-400">无 25 数据</span>
+                            )}
                           </td>
                           <td className="py-2 px-3">
                             <span
@@ -909,6 +965,24 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
               </div>
             );
           })}
+          {filteredSchoolMatches.length > visibleLimit && (
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((v) => v + 24)}
+                className="px-4 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-700 text-xs font-semibold hover:bg-indigo-50 cursor-pointer"
+              >
+                展开更多院校专业组（已显示 {visibleLimit} / {filteredSchoolMatches.length} 组）
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(filteredSchoolMatches.length)}
+                className="px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-slate-200/60 cursor-pointer"
+              >
+                显示全部
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

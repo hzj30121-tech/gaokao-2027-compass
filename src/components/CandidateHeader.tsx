@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   SlidersHorizontal,
   UserPlus,
@@ -37,14 +37,44 @@ export const CandidateHeader: React.FC<CandidateHeaderProps> = ({
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [newProv, setNewProv] = useState<ProvinceCode>('SN');
-  const [newScore, setNewScore] = useState(605);
+  const [newScore, setNewScore] = useState(633);
   const [newBlacklist, setNewBlacklist] = useState('');
   const [newPreferred, setNewPreferred] = useState('');
 
+  // 本地受控分数草稿：避免每次击键强制截断与网络请求竞态抖动
+  const [scoreDrafts, setScoreDrafts] = useState<Record<ScenarioKey, string>>({
+    optimistic: String(activeCandidate.scenarios.optimistic.score),
+    normal: String(activeCandidate.scenarios.normal.score),
+    conservative: String(activeCandidate.scenarios.conservative.score),
+  });
+
+  useEffect(() => {
+    setScoreDrafts({
+      optimistic: String(activeCandidate.scenarios.optimistic.score),
+      normal: String(activeCandidate.scenarios.normal.score),
+      conservative: String(activeCandidate.scenarios.conservative.score),
+    });
+  }, [
+    activeCandidate.id,
+    activeCandidate.scenarios.optimistic.score,
+    activeCandidate.scenarios.normal.score,
+    activeCandidate.scenarios.conservative.score,
+  ]);
+
   const activePoint = activeCandidate.scenarios[activeCandidate.activeScenario];
 
-  const handleScoreChange = (key: ScenarioKey, scoreVal: number) => {
-    const safeScore = Math.max(300, Math.min(750, scoreVal || 0));
+  const commitScoreChange = (key: ScenarioKey) => {
+    const parsed = Number(scoreDrafts[key]);
+    if (!Number.isFinite(parsed)) {
+      setScoreDrafts((prev) => ({
+        ...prev,
+        [key]: String(activeCandidate.scenarios[key].score),
+      }));
+      return;
+    }
+    const safeScore = Math.max(350, Math.min(740, Math.round(parsed)));
+    setScoreDrafts((prev) => ({ ...prev, [key]: String(safeScore) }));
+    if (safeScore === activeCandidate.scenarios[key].score) return;
     onUpdateCandidate({
       scenarios: {
         ...activeCandidate.scenarios,
@@ -180,8 +210,17 @@ export const CandidateHeader: React.FC<CandidateHeaderProps> = ({
                       type="number"
                       min={350}
                       max={740}
-                      value={pt.score}
-                      onChange={(e) => handleScoreChange(key, Number(e.target.value))}
+                      value={scoreDrafts[key]}
+                      onChange={(e) =>
+                        setScoreDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                      }
+                      onBlur={() => commitScoreChange(key)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitScoreChange(key);
+                          (e.target as HTMLInputElement).blur();
+                        }
+                      }}
                       className="w-16 text-sm font-bold text-slate-900 bg-white border border-slate-300 rounded px-1.5 py-0.5"
                     />
                     <span className="text-xs text-slate-500">分</span>
