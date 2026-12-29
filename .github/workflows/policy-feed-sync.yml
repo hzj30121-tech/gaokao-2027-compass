@@ -1,0 +1,49 @@
+name: Daily 2027 Policy Radar Feed Sync
+
+on:
+  schedule:
+    # 每天北京时间 08:15 自动巡检全部陕/湘/教育部/核心高校官方信源
+    - cron: '15 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: policy-feed-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-policy-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run 2027 official policy sources radar
+        run: npm run policy:sync
+
+      - name: Commit updated policy-feed.json if meaningful changes exist
+        run: |
+          if [ ! -f public/policy-feed.json ]; then
+            echo "No policy-feed.json produced."
+            exit 0
+          fi
+          git config user.name "gaokao-2027-policy-radar[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/policy-feed.json
+          if git diff --cached --quiet; then
+            echo "No policy feed changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(policy-radar): 自动巡检同步 2027 官方政策雷达快照"
+          git push origin main

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import {
@@ -5,6 +7,11 @@ import {
   validateMajorGroupRows,
   validateRankBandRows,
 } from '../shared/dataValidator';
+import {
+  CLOUD_POLICY_FEED_RAW_URL,
+  parsePolicyFeedJson,
+  reconcilePolicyFeedIntoState,
+} from '../shared/policyFeed';
 import { lintPortfolio } from '../shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import { resolveProvinceRules } from '../shared/provinceRules';
@@ -17,6 +24,8 @@ import type {
   EliteStrategyPreset,
   LlmSettings,
   MajorGroup,
+  PolicyFeedSnapshot,
+  PolicySyncSummary,
   PortfolioPlan,
   PortfolioSlot,
   ProvinceCode,
@@ -31,12 +40,13 @@ import {
 } from './csvImporter';
 import {
   approvePendingUpdate,
-  probePolicySource,
+  probePolicySourcesBatch,
   rejectPendingUpdate,
   rollbackPendingUpdate,
   stageBrochureUpdate,
   stageMajorGroupPatch,
   stageProvinceRuleUpdate,
+  stageSmartAnnouncement,
 } from './policyWatcher';
 import { LocalWorkspaceStore } from './store';
 
@@ -59,6 +69,8 @@ app.get('/api/bootstrap', (_req, res) => {
     provinceRulesOverrides: state.provinceRulesOverrides ?? {},
     policySources: state.policySources ?? [],
     pendingUpdates: state.pendingUpdates ?? [],
+    lastPolicyFeedSyncedAt: state.lastPolicyFeedSyncedAt,
+    lastPolicyFeedGenerator: state.lastPolicyFeedGenerator,
     rankBands: state.rankBands,
     majorGroups: state.majorGroups,
     candidates: state.candidates,
@@ -716,30 +728,142 @@ app.post('/api/policy/check', async (req, res) => {
     return;
   }
 
-  let changedCount = 0;
-  let manualRequiredCount = 0;
+  const batchResults = await probePolicySourcesBatch(targets, state, undefined, 4);
 
-  for (const src of targets) {
-    const { updatedSource, stagedUpdate } = await probePolicySource(src, store.getState());
-    if (updatedSource.lastStatus === 'changed') changedCount++;
-    if (updatedSource.lastStatus === 'manual_required') manualRequiredCount++;
-    store.updateState((draft) => {
-      const idx = draft.policySources.findIndex((s) => s.id === src.id);
+  let reachableCount = 0;
+  let changedCount = 0;
+  let stagedNewCount = 0;
+  let manualRequiredCount = 0;
+  let noticesDiscoveredCount = 0;
+
+  store.updateState((draft) => {
+    for (const { updatedSource, stagedUpdate } of batchResults) {
+      if (updatedSource.lastStatus === 'unchanged' || updatedSource.lastStatus === 'changed') {
+        reachableCount++;
+      }
+      if (updatedSource.lastStatus === 'changed') changedCount++;
+      if (updatedSource.lastStatus === 'manual_required' || updatedSource.lastStatus === 'error') {
+        manualRequiredCount++;
+      }
+      noticesDiscoveredCount += updatedSource.recentNotices?.length ?? 0;
+
+      const idx = draft.policySources.findIndex((s) => s.id === updatedSource.id);
       if (idx !== -1) draft.policySources[idx] = updatedSource;
       if (stagedUpdate) {
         draft.pendingUpdates.unshift(stagedUpdate);
+        stagedNewCount++;
       }
-    });
-  }
+    }
+    draft.lastPolicyFeedSyncedAt = new Date().toISOString();
+    draft.lastPolicyFeedGenerator = 'local-express-live-radar';
+  });
 
   const finalState = store.getState();
-  res.json({
+  const summary: PolicySyncSummary = {
+    mode: 'local-live',
+    feedGeneratedAt: finalState.lastPolicyFeedSyncedAt,
+    feedGenerator: 'local-express-live-radar',
     checkedCount: targets.length,
+    reachableCount,
     changedCount,
+    stagedNewCount,
     manualRequiredCount,
+    noticesDiscoveredCount,
     policySources: finalState.policySources,
     pendingUpdates: finalState.pendingUpdates,
+  };
+  res.json(summary);
+});
+
+app.post('/api/policy/sync-feed', async (req, res) => {
+  const { sourceId } = (req.body || {}) as { sourceId?: string };
+  let pickedFeed: PolicyFeedSnapshot | null = null;
+  let feedUrlUsed = '';
+
+  // 1) 优先尝试云端 GitHub Raw 实时最新快照（免缓存）
+  try {
+    const rawUrl = `${CLOUD_POLICY_FEED_RAW_URL}?t=${Date.now()}`;
+    const r = await fetch(rawUrl, { signal: AbortSignal.timeout(8000) });
+    if (r.ok) {
+      const parsed = parsePolicyFeedJson(await r.json());
+      if (parsed.ok) {
+        pickedFeed = parsed.feed;
+        feedUrlUsed = CLOUD_POLICY_FEED_RAW_URL;
+      }
+    }
+  } catch {
+    // 断网时无缝回退到本地 public/policy-feed.json
+  }
+
+  // 2) 比较本地仓库 public/policy-feed.json，择优取最新 generatedAt
+  try {
+    const localFeedPath = path.resolve(process.cwd(), 'public', 'policy-feed.json');
+    if (fs.existsSync(localFeedPath)) {
+      const parsed = parsePolicyFeedJson(JSON.parse(fs.readFileSync(localFeedPath, 'utf-8')));
+      if (
+        parsed.ok &&
+        (!pickedFeed || new Date(parsed.feed.generatedAt).getTime() > new Date(pickedFeed.generatedAt).getTime())
+      ) {
+        pickedFeed = parsed.feed;
+        feedUrlUsed = 'local:public/policy-feed.json';
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (!pickedFeed) {
+    res.status(502).json({
+      error: '未能获取到云端或本地 policy-feed.json 快照，请先运行 npm run policy:sync 或检查网络连接。',
+    });
+    return;
+  }
+
+  let summary: PolicySyncSummary | null = null;
+  store.updateState((draft) => {
+    summary = reconcilePolicyFeedIntoState(draft, pickedFeed!, {
+      sourceId,
+      mode: 'cloud-feed',
+      feedUrlUsed,
+    });
   });
+  res.json(summary);
+});
+
+app.post('/api/policy/import-feed', (req, res) => {
+  const { rawJson } = (req.body || {}) as { rawJson?: string };
+  let parsedRaw: unknown;
+  try {
+    parsedRaw = JSON.parse(rawJson || '');
+  } catch {
+    res.status(400).json({ error: '上传的文件不是合法 JSON 格式' });
+    return;
+  }
+  const checked = parsePolicyFeedJson(parsedRaw);
+  if (!checked.ok) {
+    res.status(400).json({ error: checked.error });
+    return;
+  }
+  let summary: PolicySyncSummary | null = null;
+  store.updateState((draft) => {
+    summary = reconcilePolicyFeedIntoState(draft, checked.feed, {
+      mode: 'imported-json',
+      feedUrlUsed: 'imported-json',
+    });
+  });
+  res.json(summary);
+});
+
+app.post('/api/policy/stage/smart', (req, res) => {
+  const result = stageSmartAnnouncement(store.getState(), req.body);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  store.updateState((draft) => {
+    draft.pendingUpdates.unshift(result.update);
+  });
+  res.status(201).json(result.update);
 });
 
 app.post('/api/policy/stage/province-rule', (req, res) => {

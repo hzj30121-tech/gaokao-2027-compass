@@ -10,6 +10,7 @@
     "dev:web": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
+    "policy:sync": "tsx scripts/sync-policy-feed.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -570,6 +570,13 @@ export type PolicyCheckStatus =
   | 'manual_required'
   | 'error';
 
+export interface PolicyNoticeItem {
+  title: string;
+  url: string;
+  publishedDate?: string;
+  has2027?: boolean;
+}
+
 export interface PolicySourceConfig {
   id: string;
   name: string;
@@ -584,6 +591,7 @@ export interface PolicySourceConfig {
   lastHash?: string;
   lastHeadline?: string;
   lastError?: string;
+  recentNotices?: PolicyNoticeItem[];
   targetGroupId?: string;
   targetUniversityName?: string;
 }
@@ -648,6 +656,7 @@ export interface PendingPolicyUpdate {
     noticeText?: string;
   };
   status: PendingUpdateStatus;
+  dedupeKey?: string;
   reviewedAt?: string;
   reviewNote?: string;
   /** 审批合入前留存的精确快照，用于一键回滚 */
@@ -656,6 +665,62 @@ export interface PendingPolicyUpdate {
     brochureText?: string | null;
     majorGroup?: MajorGroup | null;
   };
+}
+
+export interface PolicyFeedSourceSnapshot {
+  sourceId: string;
+  name: string;
+  province: ProvinceCode | 'ALL';
+  kind: PolicySourceKind;
+  url: string;
+  expectedWindow?: string;
+  checkedAt: string;
+  status: PolicyCheckStatus;
+  hash?: string;
+  headline?: string;
+  error?: string;
+  matchedKeywords?: string[];
+  detectedYear2027?: boolean;
+  detectedRuleHints?: Partial<ProvinceRuleOverride>;
+  recentNotices?: PolicyNoticeItem[];
+}
+
+export interface PolicyFeedCuratedProposal {
+  proposalId: string;
+  sourceId: string;
+  sourceName: string;
+  province: ProvinceCode | 'ALL';
+  kind: PendingUpdateKind;
+  title: string;
+  detectedAt: string;
+  sourceUrl: string;
+  summary: string;
+  payload: PendingPolicyUpdate['payload'];
+}
+
+export interface PolicyFeedSnapshot {
+  schemaVersion: number;
+  generatedAt: string;
+  generator: string;
+  cycleYear: number;
+  summaryNote: string;
+  sources: PolicyFeedSourceSnapshot[];
+  curatedProposals: PolicyFeedCuratedProposal[];
+}
+
+export interface PolicySyncSummary {
+  mode: 'cloud-feed' | 'local-live' | 'imported-json';
+  feedGeneratedAt?: string;
+  feedGenerator?: string;
+  feedUrlUsed?: string;
+  checkedCount: number;
+  reachableCount: number;
+  changedCount: number;
+  stagedNewCount: number;
+  manualRequiredCount: number;
+  noticesDiscoveredCount: number;
+  policySources: PolicySourceConfig[];
+  pendingUpdates: PendingPolicyUpdate[];
 }
 
 export interface WorkspaceState {
@@ -670,5 +735,7 @@ export interface WorkspaceState {
   provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
   policySources: PolicySourceConfig[];
   pendingUpdates: PendingPolicyUpdate[];
+  lastPolicyFeedSyncedAt?: string;
+  lastPolicyFeedGenerator?: string;
   llmSettings: LlmSettings;
 }

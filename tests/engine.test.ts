@@ -15,6 +15,14 @@ import {
 } from '../shared/dataValidator';
 import { analyzeGroupDiff } from '../shared/groupDiff';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
+import {
+  extractNoticesFromHtml,
+  parseSmartPolicyAnnouncement,
+} from '../shared/policyDiff';
+import {
+  parsePolicyFeedJson,
+  reconcilePolicyFeedIntoState,
+} from '../shared/policyFeed';
 import { lintPortfolio } from '../shared/portfolioLinter';
 import { resolveProvinceRules } from '../shared/provinceRules';
 import { evaluateMajorGroup } from '../shared/purityAndFilter';
@@ -51,6 +59,7 @@ import {
   stageBrochureUpdate,
   stageMajorGroupPatch,
   stageProvinceRuleUpdate,
+  stageSmartAnnouncement,
 } from '../server/policyWatcher';
 import { ALL_147_DOUBLE_FIRST_CLASS } from '../server/seedDoubleFirstClassCatalog';
 import { createInitialSeedState } from '../server/seedData';
@@ -943,5 +952,110 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
       expect(hit, `简称 ${alias} 未命中 ${expectedName}`).toBeDefined();
       expect(hit!.groupCount).toBeGreaterThanOrEqual(minGroups);
     }
+  });
+
+  it('2027 政策雷达升级：云端 Feed 一键同步、去重防重入、公告清洗与智能粘贴解析签核闭环', () => {
+    const state = createInitialSeedState();
+    expect(state.policySources.length).toBeGreaterThanOrEqual(12);
+
+    // 1. HTML 公告提取：自动补全绝对 URL、清洗前导序号/置顶字样并过滤非招生噪声
+    const sampleHtml = `
+      <ul>
+        <li><span>2026-12-02</span><a href="/info/1656/7091.htm">招生政策 8 西安交通大学2027年少年班招生简章</a></li>
+        <li><span>2026-06-04</span><a href="/info/1138/7338.htm">湖南大学原创校史舞剧《文脉薪传》上演</a></li>
+        <li><span>2027-04-15</span><a href="https://www.sneea.cn/info/2027.htm">陕西省2027年普通高校招生平行志愿设置说明</a></li>
+      </ul>
+    `;
+    const notices = extractNoticesFromHtml(sampleHtml, 'https://zs.xjtu.edu.cn/');
+    expect(notices.length).toBe(2);
+    expect(notices[0].has2027).toBe(true);
+    expect(notices[0].title).not.toMatch(/^招生政策\s+8/);
+    expect(notices.some((n) => n.title.includes('舞剧'))).toBe(false);
+    expect(notices.find((n) => n.title.includes('少年班'))?.url).toBe(
+      'https://zs.xjtu.edu.cn/info/1656/7091.htm',
+    );
+
+    // 2. 云端 Feed 一键同步：刷新公告列表 + 发现 2027 规则变化写入 Staging（绝不越权改正式库）+ 二次同步零重复
+    const parsedFeed = parsePolicyFeedJson({
+      schemaVersion: 1,
+      generatedAt: '2027-04-15T00:15:00.000Z',
+      generator: 'github-actions-daily-radar',
+      cycleYear: 2027,
+      summaryNote: '测试云端雷达快照',
+      sources: [
+        {
+          sourceId: 'src-sn-sneea-policy',
+          name: '陕西省教育考试院 · 普通高考招生政策公告',
+          province: 'SN',
+          kind: 'province_policy',
+          url: 'https://www.sneea.cn/',
+          checkedAt: '2027-04-15T00:15:00.000Z',
+          status: 'unchanged',
+          hash: 'feedhash20270415',
+          headline: '陕西省2027年普通高校招生工作实施办法',
+          matchedKeywords: ['2027', '平行志愿', '专业组'],
+          detectedYear2027: true,
+          detectedRuleHints: { maxParallelGroups: 50 },
+          recentNotices: [
+            {
+              title: '陕西省2027年普通高校招生工作实施办法',
+              url: 'https://www.sneea.cn/2027-plan.htm',
+              publishedDate: '2027-04-15',
+              has2027: true,
+            },
+          ],
+        },
+      ],
+      curatedProposals: [],
+    });
+    expect(parsedFeed.ok).toBe(true);
+    if (!parsedFeed.ok) return;
+
+    const firstSync = reconcilePolicyFeedIntoState(state, parsedFeed.feed, {
+      mode: 'cloud-feed',
+      feedUrlUsed: 'test-cloud',
+    });
+    expect(firstSync.reachableCount).toBe(1);
+    expect(firstSync.noticesDiscoveredCount).toBe(1);
+    expect(firstSync.stagedNewCount).toBe(1);
+    // 签核前正式规则绝不被篡改
+    expect(resolveProvinceRules(state.provinceRulesOverrides).SN.maxParallelGroups).toBe(45);
+    expect(
+      state.policySources.find((s) => s.id === 'src-sn-sneea-policy')?.recentNotices?.[0]?.title,
+    ).toBe('陕西省2027年普通高校招生工作实施办法');
+
+    // 幂等去重：重复拉取同一云端快照不会反复堆积重复 Staging 卡片
+    const secondSync = reconcilePolicyFeedIntoState(state, parsedFeed.feed, {
+      mode: 'cloud-feed',
+      feedUrlUsed: 'test-cloud',
+    });
+    expect(secondSync.stagedNewCount).toBe(0);
+    expect(state.pendingUpdates.length).toBe(1);
+
+    // 3. 智能粘贴 2027 公告一键解析 -> 识别湖南规则变更 -> 签核生效 -> 一键回滚
+    const smartRes = parseSmartPolicyAnnouncement(
+      '湖南省教育考试院发布2027年普通高校招生实施办法：本科普通批平行志愿设置48个院校专业组，每组可填报6个专业志愿，投档比例不超过105%。',
+      'SN',
+    );
+    expect(smartRes.detectedProvince).toBe('HN');
+    expect(smartRes.detectedKind).toBe('province_rule');
+    expect(smartRes.detectedRuleHints.maxParallelGroups).toBe(48);
+
+    const stagedSmart = stageSmartAnnouncement(state, {
+      rawText:
+        '湖南省教育考试院发布2027年普通高校招生实施办法：本科普通批平行志愿设置48个院校专业组，每组可填报6个专业志愿。',
+      defaultProvince: 'SN',
+    });
+    expect(stagedSmart.ok).toBe(true);
+    if (!stagedSmart.ok) return;
+    state.pendingUpdates.unshift(stagedSmart.update);
+
+    const approved = approvePendingUpdate(state, stagedSmart.update.id);
+    expect(approved.ok).toBe(true);
+    expect(resolveProvinceRules(state.provinceRulesOverrides).HN.maxParallelGroups).toBe(48);
+
+    const rolled = rollbackPendingUpdate(state, stagedSmart.update.id);
+    expect(rolled.ok).toBe(true);
+    expect(resolveProvinceRules(state.provinceRulesOverrides).HN.maxParallelGroups).toBe(45);
   });
 });

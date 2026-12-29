@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WorkspaceState } from '../shared/types';
-import { buildDefaultPolicySources } from './policyWatcher';
+import { ensureDefaultPolicySources } from './policyWatcher';
 import { createInitialSeedState } from './seedData';
 
 export type { WorkspaceState };
@@ -33,9 +33,7 @@ export class LocalWorkspaceStore {
           if (!parsed.provinceRulesOverrides || typeof parsed.provinceRulesOverrides !== 'object') {
             parsed.provinceRulesOverrides = {};
           }
-          if (!Array.isArray(parsed.policySources) || parsed.policySources.length === 0) {
-            parsed.policySources = buildDefaultPolicySources();
-          }
+          parsed.policySources = ensureDefaultPolicySources(parsed.policySources);
           if (!Array.isArray(parsed.pendingUpdates)) {
             parsed.pendingUpdates = [];
           }

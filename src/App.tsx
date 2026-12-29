@@ -565,6 +565,8 @@ export function App() {
             policySources={data.policySources ?? []}
             pendingUpdates={data.pendingUpdates ?? []}
             majorGroups={data.majorGroups}
+            lastPolicyFeedSyncedAt={data.lastPolicyFeedSyncedAt}
+            lastPolicyFeedGenerator={data.lastPolicyFeedGenerator}
             onDataChanged={loadBootstrap}
           />
         )}

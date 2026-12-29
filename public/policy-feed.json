@@ -1,0 +1,470 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-29T02:34:07.324Z",
+  "generator": "local-cli-radar",
+  "cycleYear": 2027,
+  "summaryNote": "最近巡检 12 个官方信源：8 个直连成功、抽取 48 条官方公告、检测到 0 个页面指纹变动。",
+  "sources": [
+    {
+      "sourceId": "src-sn-sneea-policy",
+      "name": "陕西省教育考试院 · 普通高考招生政策公告",
+      "province": "SN",
+      "kind": "province_policy",
+      "url": "https://www.sneea.cn/",
+      "expectedWindow": "2027 年 1–6 月（4月强基/6月新高考志愿实施细则）",
+      "checkedAt": "2026-12-29T02:34:02.251Z",
+      "status": "unchanged",
+      "hash": "4d268ad4efebd72f",
+      "headline": "宝鸡市陈仓区顺利完成2027年高考体检工作",
+      "matchedKeywords": [
+        "2027"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "宝鸡市陈仓区顺利完成2027年高考体检工作",
+          "url": "https://www.sneea.cn/info/1043/18038.htm",
+          "has2027": true
+        },
+        {
+          "title": "商洛市商南县“四字诀”护航2027年高考体检工作",
+          "url": "https://www.sneea.cn/info/1050/18035.htm",
+          "has2027": true
+        },
+        {
+          "title": "延安市宜川县顺利完成2027年普通高考体检工作",
+          "url": "https://www.sneea.cn/info/1047/18034.htm",
+          "has2027": true
+        },
+        {
+          "title": "咸阳市淳化县扎实做好2027年高考报名初次户籍登记不在陕西考生资格复核工作",
+          "url": "https://www.sneea.cn/info/1044/18032.htm",
+          "has2027": true
+        },
+        {
+          "title": "2027年上半年陕西省全国计算机等级考试报名公告",
+          "url": "https://www.sneea.cn/info/1061/18030.htm",
+          "has2027": true
+        },
+        {
+          "title": "2027年陕西省全国硕士研究生招生考试温馨提醒",
+          "url": "https://www.sneea.cn/info/1025/18019.htm",
+          "has2027": true
+        }
+      ]
+    },
+    {
+      "sourceId": "src-sn-rank-band",
+      "name": "陕西招生考试信息网 · 2027 物理类一分一段与分数线",
+      "province": "SN",
+      "kind": "rank_band_notice",
+      "url": "https://www.sneac.com/",
+      "expectedWindow": "2027 年 6 月 24 日中午发布",
+      "checkedAt": "2026-12-29T02:34:02.296Z",
+      "status": "unchanged",
+      "hash": "670a4f90813d4be7",
+      "headline": "2027年上半年陕西省全国计算机等级考试报名公告",
+      "matchedKeywords": [
+        "2027",
+        "强基计划",
+        "招生计划",
+        "综合评价"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "2027年上半年陕西省全国计算机等级考试报名公告",
+          "url": "https://www.sneac.com/info/1067/18908.htm",
+          "has2027": true
+        },
+        {
+          "title": "2027年陕西省艺术类专业课省级统考在即，省教育考试院提醒各位考生：诚信应考，远离作弊",
+          "url": "https://www.sneac.com/info/1021/18895.htm",
+          "has2027": true
+        },
+        {
+          "title": "关于做好2027年普通高等学校戏曲类本科专业招生省际联考工作的通知",
+          "url": "https://www.sneac.com/info/1019/18892.htm",
+          "has2027": true
+        },
+        {
+          "title": "2027年陕西省高考报名政策百问百答之职教单招篇",
+          "url": "https://www.sneac.com/info/1020/18883.htm",
+          "has2027": true
+        },
+        {
+          "title": "2027年陕西省高考报名政策百问百答之艺术类专业篇",
+          "url": "https://www.sneac.com/info/1020/18882.htm",
+          "has2027": true
+        },
+        {
+          "title": "2027年陕西省高考报名政策百问百答之体检篇",
+          "url": "https://www.sneac.com/info/1020/18881.htm",
+          "has2027": true
+        }
+      ]
+    },
+    {
+      "sourceId": "src-hn-hneao-main",
+      "name": "湖南省教育考试院官网 · 2027 普通高校招生通知",
+      "province": "HN",
+      "kind": "province_policy",
+      "url": "https://www.hneao.edu.cn/",
+      "expectedWindow": "2027 年 1–6 月（4月综评/6月25日一分一段与实施办法）",
+      "checkedAt": "2026-12-29T02:34:02.297Z",
+      "status": "manual_required",
+      "error": "巡检节点连接该官网失败（fetch failed），可点击官网直达查看或等待下次自动巡检。"
+    },
+    {
+      "sourceId": "src-hn-hneao-policy",
+      "name": "湖南省教育厅考试院专栏 · 政策解读与投档线",
+      "province": "HN",
+      "kind": "rank_band_notice",
+      "url": "https://jyt.hunan.gov.cn/jyt/sjyt/hnsjyksy/",
+      "expectedWindow": "2027 年 1–6 月（6月25日一分一段与招生计划）",
+      "checkedAt": "2026-12-29T02:34:02.298Z",
+      "status": "manual_required",
+      "error": "巡检节点连接该官网失败（fetch failed），可点击官网直达查看或等待下次自动巡检。"
+    },
+    {
+      "sourceId": "src-moe-gaokao-brochure",
+      "name": "教育部阳光高考 · 2027 全国高校本科招生章程公示",
+      "province": "ALL",
+      "kind": "brochure_2027",
+      "url": "https://gaokao.chsi.com.cn/zsgs/zhangcheng/",
+      "expectedWindow": "2027 年 4 月下旬 – 5 月下旬集中核定公示",
+      "checkedAt": "2026-12-29T02:34:02.599Z",
+      "status": "manual_required",
+      "error": "官网返回 HTTP 412（访问受限或反爬保护），请点击「打开官网」人工查看后使用右侧「智能粘贴」解析送审。"
+    },
+    {
+      "sourceId": "src-uni-xjtu",
+      "name": "西安交通大学本科招生网（2027 章程与分省计划）",
+      "province": "SN",
+      "kind": "brochure_2027",
+      "url": "https://zs.xjtu.edu.cn/",
+      "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省专业组计划",
+      "checkedAt": "2026-12-29T02:34:02.602Z",
+      "status": "unchanged",
+      "hash": "a8239a6c1ef2ce5f",
+      "headline": "招生政策 8 西安交通大学2027年少年班招生简章",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "强基计划",
+        "招生计划"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "招生政策 8 西安交通大学2027年少年班招生简章",
+          "url": "https://zs.xjtu.edu.cn/info/1656/7091.htm",
+          "publishedDate": "2026-12-02",
+          "has2027": true
+        },
+        {
+          "title": "招生政策 6 2027年西安交通大学招收香港中学文凭考试学生简章",
+          "url": "https://zs.xjtu.edu.cn/info/1656/7082.htm",
+          "publishedDate": "2026-11-02",
+          "has2027": true
+        },
+        {
+          "title": "招生政策 1 西安交通大学2027年中国普通高等学校联合招收澳门保送生简章",
+          "url": "https://zs.xjtu.edu.cn/info/1656/7071.htm",
+          "publishedDate": "2026-11-01",
+          "has2027": true
+        },
+        {
+          "title": "招生快讯 6 2026年强基计划复试指南",
+          "url": "https://zs.xjtu.edu.cn/info/1655/7032.htm",
+          "publishedDate": "2026-06-01",
+          "has2027": false
+        },
+        {
+          "title": "招生政策 9 西安交通大学2026年本科招生章程",
+          "url": "https://zs.xjtu.edu.cn/info/1656/7010.htm",
+          "publishedDate": "2026-05-02",
+          "has2027": false
+        },
+        {
+          "title": "阳光公告 0 西安交通大学2026年少年班拟录取名单公示",
+          "url": "https://zs.xjtu.edu.cn/info/1658/7060.htm",
+          "publishedDate": "2026-07-01",
+          "has2027": false
+        }
+      ]
+    },
+    {
+      "sourceId": "src-uni-nwpu",
+      "name": "西北工业大学本科招生网（2027 强基/章程与分组）",
+      "province": "SN",
+      "kind": "brochure_2027",
+      "url": "https://zsb.nwpu.edu.cn/",
+      "expectedWindow": "2027 年 4 月强基 / 5 月章程 / 6 月中旬分组计划",
+      "checkedAt": "2026-12-29T02:34:02.788Z",
+      "status": "manual_required",
+      "error": "官网返回 HTTP 412（访问受限或反爬保护），请点击「打开官网」人工查看后使用右侧「智能粘贴」解析送审。"
+    },
+    {
+      "sourceId": "src-uni-xidian",
+      "name": "西安电子科技大学本科招生网（2027 物理六组与中外合作）",
+      "province": "SN",
+      "kind": "admission_plan_2027",
+      "url": "https://zsb.xidian.edu.cn/",
+      "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省多专业组计划",
+      "checkedAt": "2026-12-29T02:34:03.062Z",
+      "status": "unchanged",
+      "hash": "0a1bc9560a0784ed",
+      "headline": "西安电子科技大学2027年招收香港中学文凭考试（DSE）学生招生简章",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "招生计划"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "西安电子科技大学2027年招收香港中学文凭考试（DSE）学生招生简章",
+          "url": "https://zsb.xidian.edu.cn/info/1009/6943.htm",
+          "has2027": true
+        },
+        {
+          "title": "西安电子科技大学2027年中国内地普通高校联合招收澳门保送生简章",
+          "url": "https://zsb.xidian.edu.cn/info/1009/6933.htm",
+          "has2027": true
+        },
+        {
+          "title": "高新波校长为考生送祝福：高考加油，金榜题名，圆梦西电...",
+          "url": "https://zsb.xidian.edu.cn/info/1034/5983.htm",
+          "publishedDate": "2025-06-02",
+          "has2027": false
+        },
+        {
+          "title": "西安电子科技大学2026年本科招生章程",
+          "url": "https://zsb.xidian.edu.cn/info/1009/6683.htm",
+          "has2027": false
+        },
+        {
+          "title": "本科招生信息网2020",
+          "url": "https://zsb.xidian.edu.cn/index.htm",
+          "has2027": false
+        },
+        {
+          "title": "2026年全国各省招生计划及近三年录取分数",
+          "url": "https://zsb.xidian.edu.cn/info/1073/6893.htm",
+          "has2027": false
+        }
+      ]
+    },
+    {
+      "sourceId": "src-uni-nwu",
+      "name": "西北大学本科招生网（2027 分省计划与拆并动态）",
+      "province": "SN",
+      "kind": "admission_plan_2027",
+      "url": "https://zsb.nwu.edu.cn/",
+      "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省专业组计划",
+      "checkedAt": "2026-12-29T02:34:03.076Z",
+      "status": "unchanged",
+      "hash": "c6a049bb32c25be3",
+      "headline": "西北大学2027年招收香港中学文凭考试学...",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "招生计划"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "西北大学2027年招收香港中学文凭考试学...",
+          "url": "https://zsb.nwu.edu.cn/info/1056/3172.htm",
+          "has2027": true
+        },
+        {
+          "title": "西北大学2027年招收澳门保送生简章",
+          "url": "https://zsb.nwu.edu.cn/info/1056/3173.htm",
+          "has2027": true
+        },
+        {
+          "title": "西北大学2026年本科招生章程",
+          "url": "https://zsb.nwu.edu.cn/info/1050/3121.htm",
+          "has2027": false
+        },
+        {
+          "title": "西北大学2025年本科招生章程",
+          "url": "https://zsb.nwu.edu.cn/info/1050/2971.htm",
+          "has2027": false
+        },
+        {
+          "title": "西北大学2024年本科招生章程",
+          "url": "https://zsb.nwu.edu.cn/info/1050/2677.htm",
+          "has2027": false
+        },
+        {
+          "title": "西北大学2023年全日制普通本科招生章程",
+          "url": "https://zsb.nwu.edu.cn/info/1050/2451.htm",
+          "has2027": false
+        }
+      ]
+    },
+    {
+      "sourceId": "src-uni-ncepu",
+      "name": "华北电力大学本科招生网（北京/保定 2027 计划与章程）",
+      "province": "ALL",
+      "kind": "admission_plan_2027",
+      "url": "https://goto.ncepu.edu.cn/",
+      "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省专业组计划",
+      "checkedAt": "2026-12-29T02:34:03.084Z",
+      "status": "unchanged",
+      "hash": "f85ff76557f37fbe",
+      "headline": "电力华光——华北电力大学2026年招生宣传片",
+      "matchedKeywords": [
+        "招生计划"
+      ],
+      "detectedYear2027": false,
+      "recentNotices": [
+        {
+          "title": "电力华光——华北电力大学2026年招生宣传片",
+          "url": "https://goto.ncepu.edu.cn/gddt/a6aaaade0e834eb09e4becf5dda190d8.htm",
+          "publishedDate": "2026-06-09",
+          "has2027": false
+        },
+        {
+          "title": "2026年西藏本一批投档情况报告",
+          "url": "https://goto.ncepu.edu.cn/zsdt/5c965959e90742ceaf77f6e43d7c299b.htm",
+          "has2027": false
+        },
+        {
+          "title": "2026年四川本科批投档情况报告",
+          "url": "https://goto.ncepu.edu.cn/zsdt/d4e674091bcf43b6ab815588e374edf8.htm",
+          "has2027": false
+        },
+        {
+          "title": "2026年西藏高校专项计划投档情况报告",
+          "url": "https://goto.ncepu.edu.cn/zsdt/0a3ea91a31a346869afe06d25f856e73.htm",
+          "has2027": false
+        },
+        {
+          "title": "2026年新疆高校专项计划投档情况报告",
+          "url": "https://goto.ncepu.edu.cn/zsdt/2bc2f8a7a500495dae1dd120723d5e09.htm",
+          "has2027": false
+        },
+        {
+          "title": "2026年新疆本一批投档情况报告",
+          "url": "https://goto.ncepu.edu.cn/zsdt/bb374f16f7ee4dc9a8801da3315a3fda.htm",
+          "has2027": false
+        }
+      ]
+    },
+    {
+      "sourceId": "src-uni-csu",
+      "name": "中南大学本科招生网（2027 湘雅与工科多组计划）",
+      "province": "HN",
+      "kind": "admission_plan_2027",
+      "url": "https://zhaosheng.csu.edu.cn/",
+      "expectedWindow": "2027 年 4 月综评 / 5 月章程 / 6 月中旬专业组",
+      "checkedAt": "2026-12-29T02:34:03.101Z",
+      "status": "unchanged",
+      "hash": "86bd3e73103b64b0",
+      "headline": "中南大学2027年中国普通高等学校联合招收澳门保送生招生简章",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "强基计划",
+        "招生计划",
+        "综合评价"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "中南大学2027年中国普通高等学校联合招收澳门保送生招生简章",
+          "url": "https://zhaosheng.csu.edu.cn/info/1356/2741.htm",
+          "publishedDate": "2026-11-09",
+          "has2027": true
+        },
+        {
+          "title": "中南大学2026年强基计划录取标准公布",
+          "url": "https://zhaosheng.csu.edu.cn/info/1288/2646.htm",
+          "publishedDate": "2026-07-05",
+          "has2027": false
+        },
+        {
+          "title": "中南大学2026年全日制普通本科招生章程",
+          "url": "https://zhaosheng.csu.edu.cn/info/1218/2622.htm",
+          "publishedDate": "2026-05-02",
+          "has2027": false
+        },
+        {
+          "title": "中南大学2026年综合评价录取（湖南省）综合评价成绩公布",
+          "url": "https://zhaosheng.csu.edu.cn/info/1289/2651.htm",
+          "publishedDate": "2026-07-09",
+          "has2027": false
+        },
+        {
+          "title": "关于中南大学2026年综合评价录取（云南省）面试考核有关事项和具有面试考核资格考生名单公示的通知",
+          "url": "https://zhaosheng.csu.edu.cn/info/1289/2644.htm",
+          "publishedDate": "2026-07-04",
+          "has2027": false
+        },
+        {
+          "title": "《“七一勋章”钟掘院士》",
+          "url": "https://zhaosheng.csu.edu.cn/info/1233/2641.htm",
+          "publishedDate": "2026-07-02",
+          "has2027": false
+        }
+      ]
+    },
+    {
+      "sourceId": "src-uni-hnu",
+      "name": "湖南大学本科招生网（2027 物理类分组与章程）",
+      "province": "HN",
+      "kind": "admission_plan_2027",
+      "url": "https://admi.hnu.edu.cn/",
+      "expectedWindow": "2027 年 5 月章程 / 6 月中旬专业组计划",
+      "checkedAt": "2026-12-29T02:34:03.308Z",
+      "status": "unchanged",
+      "hash": "02906bfe614b469a",
+      "headline": "湖南大学2027年招收澳门保送生简章",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "强基计划",
+        "招生计划"
+      ],
+      "detectedYear2027": true,
+      "recentNotices": [
+        {
+          "title": "湖南大学2027年招收澳门保送生简章",
+          "url": "https://admi.hnu.edu.cn/info/1186/7433.htm",
+          "has2027": true
+        },
+        {
+          "title": "陈政清院士牵头成果入选国家自然科学基金委“十四五”优秀成果选编",
+          "url": "https://admi.hnu.edu.cn/info/1138/7336.htm",
+          "publishedDate": "2026-06-04",
+          "has2027": false
+        },
+        {
+          "title": "湖南大学2026年强基计划录取标准公布",
+          "url": "https://admi.hnu.edu.cn/info/1150/7417.htm",
+          "has2027": false
+        },
+        {
+          "title": "湖南大学2026年强基计划综合考核安排",
+          "url": "https://admi.hnu.edu.cn/info/1150/7416.htm",
+          "has2027": false
+        },
+        {
+          "title": "湖南大学2026年强基计划入围学校考核结果公布",
+          "url": "https://admi.hnu.edu.cn/info/1150/7415.htm",
+          "has2027": false
+        },
+        {
+          "title": "当年录取考生查询",
+          "url": "https://admi2.hnu.edu.cn/lqksxx",
+          "has2027": false
+        }
+      ]
+    }
+  ],
+  "curatedProposals": []
+}

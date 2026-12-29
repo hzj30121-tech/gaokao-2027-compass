@@ -9,6 +9,7 @@ import type {
   MonteCarloResult,
   PendingPolicyUpdate,
   PolicySourceConfig,
+  PolicySyncSummary,
   PortfolioPlan,
   PortfolioSlot,
   ProvinceCode,
@@ -25,6 +26,8 @@ export interface BootstrapPayload {
   provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
   policySources: PolicySourceConfig[];
   pendingUpdates: PendingPolicyUpdate[];
+  lastPolicyFeedSyncedAt?: string;
+  lastPolicyFeedGenerator?: string;
   rankBands: RankBandEntry[];
   majorGroups: MajorGroup[];
   candidates: CandidateProfile[];
@@ -246,15 +249,38 @@ export const api = {
   checkPolicySources: (sourceId?: string) =>
     runtimeStaticMode
       ? browserLocalApi.checkPolicySources(sourceId)
-      : requestJson<{
-          checkedCount: number;
-          changedCount: number;
-          manualRequiredCount: number;
-          policySources: PolicySourceConfig[];
-          pendingUpdates: PendingPolicyUpdate[];
-        }>('/api/policy/check', {
+      : requestJson<PolicySyncSummary>('/api/policy/check', {
           method: 'POST',
           body: JSON.stringify(sourceId ? { sourceId } : {}),
+        }),
+
+  syncPolicyFeed: (sourceId?: string) =>
+    runtimeStaticMode
+      ? browserLocalApi.syncPolicyFeed(sourceId)
+      : requestJson<PolicySyncSummary>('/api/policy/sync-feed', {
+          method: 'POST',
+          body: JSON.stringify(sourceId ? { sourceId } : {}),
+        }),
+
+  importPolicyFeedJson: (rawJson: string) =>
+    runtimeStaticMode
+      ? browserLocalApi.importPolicyFeedJson(rawJson)
+      : requestJson<PolicySyncSummary>('/api/policy/import-feed', {
+          method: 'POST',
+          body: JSON.stringify({ rawJson }),
+        }),
+
+  stageSmartAnnouncement: (body: {
+    rawText: string;
+    defaultProvince: ProvinceCode;
+    sourceUrl?: string;
+    sourceNote?: string;
+  }) =>
+    runtimeStaticMode
+      ? browserLocalApi.stageSmartAnnouncement(body)
+      : requestJson<PendingPolicyUpdate>('/api/policy/stage/smart', {
+          method: 'POST',
+          body: JSON.stringify(body),
         }),
 
   stageProvinceRule: (body: {

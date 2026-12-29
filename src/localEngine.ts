@@ -4,6 +4,12 @@ import {
   validateRankBandRows,
 } from '@shared/dataValidator';
 import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
+import {
+  CLOUD_POLICY_FEED_RAW_URL,
+  LOCAL_STATIC_POLICY_FEED_URL,
+  parsePolicyFeedJson,
+  reconcilePolicyFeedIntoState,
+} from '@shared/policyFeed';
 import { lintPortfolio } from '@shared/portfolioLinter';
 import { resolveProvinceRules } from '@shared/provinceRules';
 import { evaluateMajorGroup, generateRecommendedSlots } from '@shared/purityAndFilter';
@@ -20,7 +26,9 @@ import type {
   MajorGroup,
   MonteCarloResult,
   PendingPolicyUpdate,
+  PolicyFeedSnapshot,
   PolicySourceConfig,
+  PolicySyncSummary,
   PortfolioPlan,
   PortfolioSlot,
   ProvinceCode,
@@ -37,12 +45,13 @@ import {
 } from '../server/csvImporter';
 import {
   approvePendingUpdate,
-  buildDefaultPolicySources,
+  ensureDefaultPolicySources,
   rejectPendingUpdate,
   rollbackPendingUpdate,
   stageBrochureUpdate,
   stageMajorGroupPatch,
   stageProvinceRuleUpdate,
+  stageSmartAnnouncement,
 } from '../server/policyWatcher';
 import { createInitialSeedState } from '../server/seedData';
 import type { BootstrapPayload } from './api';
@@ -67,9 +76,7 @@ class BrowserWorkspaceStore {
           ) {
             if (!Array.isArray(parsed.completedMilestones)) parsed.completedMilestones = [];
             if (!parsed.provinceRulesOverrides) parsed.provinceRulesOverrides = {};
-            if (!Array.isArray(parsed.policySources) || parsed.policySources.length === 0) {
-              parsed.policySources = buildDefaultPolicySources();
-            }
+            parsed.policySources = ensureDefaultPolicySources(parsed.policySources);
             if (!Array.isArray(parsed.pendingUpdates)) parsed.pendingUpdates = [];
             this.memState = parsed;
             return parsed;
@@ -142,6 +149,8 @@ export const browserLocalApi = {
       provinceRulesOverrides: state.provinceRulesOverrides ?? {},
       policySources: state.policySources ?? [],
       pendingUpdates: state.pendingUpdates ?? [],
+      lastPolicyFeedSyncedAt: state.lastPolicyFeedSyncedAt,
+      lastPolicyFeedGenerator: state.lastPolicyFeedGenerator,
       rankBands: state.rankBands,
       majorGroups: state.majorGroups,
       candidates: state.candidates,
@@ -673,34 +682,95 @@ export const browserLocalApi = {
     return { policySources: next.policySources };
   },
 
-  async checkPolicySources(sourceId?: string): Promise<{
-    checkedCount: number;
-    changedCount: number;
-    manualRequiredCount: number;
-    policySources: PolicySourceConfig[];
-    pendingUpdates: PendingPolicyUpdate[];
-  }> {
-    const now = new Date().toISOString();
-    let count = 0;
-    const next = browserStore.update((draft) => {
-      const targets = sourceId
-        ? draft.policySources.filter((s) => s.id === sourceId)
-        : draft.policySources.filter((s) => s.enabled);
-      count = targets.length;
-      for (const s of targets) {
-        s.lastCheckedAt = now;
-        s.lastStatus = 'manual_required';
-        s.lastError =
-          '当前为纯前端在线分享版（受浏览器跨域安全策略限制，无法静默抓取政府/高校官网）。请直接点击「打开官网」查看最新 2027 公告，并将变动粘贴至右侧送审入口生成 Diff 签核。';
-      }
+  async syncPolicyFeed(sourceId?: string): Promise<PolicySyncSummary> {
+    const bust = Date.now();
+    const candidates = [
+      { url: `${CLOUD_POLICY_FEED_RAW_URL}?t=${bust}`, label: 'GitHub 云端实时雷达' },
+      { url: `${LOCAL_STATIC_POLICY_FEED_URL}?t=${bust}`, label: '站点内置最新快照' },
+    ];
+
+    const settled = await Promise.all(
+      candidates.map(async (item) => {
+        try {
+          const res = await fetch(item.url, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(7000),
+          });
+          if (!res.ok) return null;
+          const json = await res.json();
+          const parsed = parsePolicyFeedJson(json);
+          if (!parsed.ok) return null;
+          return { feed: parsed.feed, url: item.label };
+        } catch {
+          return null;
+        }
+      }),
+    );
+
+    const validFeeds = settled.filter(
+      (x): x is { feed: PolicyFeedSnapshot; url: string } => x !== null,
+    );
+    if (validFeeds.length === 0) {
+      throw {
+        error:
+          '未能拉取到云端政策快照（请检查网络连接）。您也可点击各官网链接人工查看，或直接粘贴 2027 公告正文至右侧「⚡ 智能粘贴」一键解析送审。',
+      };
+    }
+
+    // 多路并发取 generatedAt 最新的那份官方雷达快照
+    validFeeds.sort(
+      (a, b) => new Date(b.feed.generatedAt).getTime() - new Date(a.feed.generatedAt).getTime(),
+    );
+    const chosen = validFeeds[0];
+
+    let summary: PolicySyncSummary | null = null;
+    browserStore.update((draft) => {
+      draft.policySources = ensureDefaultPolicySources(draft.policySources);
+      summary = reconcilePolicyFeedIntoState(draft, chosen.feed, {
+        sourceId,
+        mode: 'cloud-feed',
+        feedUrlUsed: chosen.url,
+      });
     });
-    return {
-      checkedCount: count,
-      changedCount: 0,
-      manualRequiredCount: count,
-      policySources: next.policySources,
-      pendingUpdates: next.pendingUpdates,
-    };
+
+    return summary!;
+  },
+
+  async checkPolicySources(sourceId?: string): Promise<PolicySyncSummary> {
+    // 线上静态版无缝走云端定时巡检 Feed（GitHub Actions 每日抓官网 -> 静态 JSON 免 CORS 一键同步）
+    return browserLocalApi.syncPolicyFeed(sourceId);
+  },
+
+  async importPolicyFeedJson(rawJson: string): Promise<PolicySyncSummary> {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(rawJson || '');
+    } catch {
+      throw { error: '上传的政策包不是合法 JSON 格式' };
+    }
+    const checked = parsePolicyFeedJson(parsedRaw);
+    if (!checked.ok) throw { error: checked.error };
+
+    let summary: PolicySyncSummary | null = null;
+    browserStore.update((draft) => {
+      draft.policySources = ensureDefaultPolicySources(draft.policySources);
+      summary = reconcilePolicyFeedIntoState(draft, checked.feed, {
+        mode: 'imported-json',
+        feedUrlUsed: '手动导入 JSON 政策包',
+      });
+    });
+    return summary!;
+  },
+
+  async stageSmartAnnouncement(
+    body: Parameters<typeof stageSmartAnnouncement>[1],
+  ): Promise<PendingPolicyUpdate> {
+    const res = stageSmartAnnouncement(browserStore.getState(), body);
+    if (!res.ok) throw { error: res.error };
+    browserStore.update((draft) => {
+      draft.pendingUpdates.unshift(res.update);
+    });
+    return res.update;
   },
 
   async stageProvinceRule(body: Parameters<typeof stageProvinceRuleUpdate>[1]): Promise<PendingPolicyUpdate> {
@@ -796,7 +866,7 @@ export const browserLocalApi = {
     }
     parsed.version = Math.max(10, Number(parsed.version) || 10);
     if (!parsed.provinceRulesOverrides) parsed.provinceRulesOverrides = {};
-    if (!Array.isArray(parsed.policySources)) parsed.policySources = buildDefaultPolicySources();
+    parsed.policySources = ensureDefaultPolicySources(parsed.policySources);
     if (!Array.isArray(parsed.pendingUpdates)) parsed.pendingUpdates = [];
     if (!Array.isArray(parsed.completedMilestones)) parsed.completedMilestones = [];
     browserStore.replaceAll(parsed);

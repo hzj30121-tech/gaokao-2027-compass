@@ -3,6 +3,7 @@ import {
   computeMajorGroupPatchDiff,
   computeProvinceRuleDiff,
   extractPolicySignalsFromHtmlOrText,
+  parseSmartPolicyAnnouncement,
 } from '../shared/policyDiff';
 import {
   resolveProvinceRules,
@@ -34,7 +35,7 @@ export function buildDefaultPolicySources(): PolicySourceConfig[] {
     },
     {
       id: 'src-sn-rank-band',
-      name: '陕西省教育考试院 · 2027 物理类一分一段与分数线',
+      name: '陕西招生考试信息网 · 2027 物理类一分一段与分数线',
       province: 'SN',
       kind: 'rank_band_notice',
       url: 'https://www.sneac.com/',
@@ -44,10 +45,21 @@ export function buildDefaultPolicySources(): PolicySourceConfig[] {
       lastStatus: 'idle',
     },
     {
-      id: 'src-hn-hneao-policy',
-      name: '湖南省教育考试院 · 2027 普通高校招生政策与投档线',
+      id: 'src-hn-hneao-main',
+      name: '湖南省教育考试院官网 · 2027 普通高校招生通知',
       province: 'HN',
       kind: 'province_policy',
+      url: 'https://www.hneao.edu.cn/',
+      expectedWindow: '2027 年 1–6 月（4月综评/6月25日一分一段与实施办法）',
+      checkFrequency: 'daily_peak',
+      enabled: true,
+      lastStatus: 'idle',
+    },
+    {
+      id: 'src-hn-hneao-policy',
+      name: '湖南省教育厅考试院专栏 · 政策解读与投档线',
+      province: 'HN',
+      kind: 'rank_band_notice',
       url: 'https://jyt.hunan.gov.cn/jyt/sjyt/hnsjyksy/',
       expectedWindow: '2027 年 1–6 月（6月25日一分一段与招生计划）',
       checkFrequency: 'daily_peak',
@@ -77,6 +89,45 @@ export function buildDefaultPolicySources(): PolicySourceConfig[] {
       lastStatus: 'idle',
       targetGroupId: 'SN-10698-101',
       targetUniversityName: '西安交通大学',
+    },
+    {
+      id: 'src-uni-nwpu',
+      name: '西北工业大学本科招生网（2027 强基/章程与分组）',
+      province: 'SN',
+      kind: 'brochure_2027',
+      url: 'https://zsb.nwpu.edu.cn/',
+      expectedWindow: '2027 年 4 月强基 / 5 月章程 / 6 月中旬分组计划',
+      checkFrequency: 'weekly',
+      enabled: true,
+      lastStatus: 'idle',
+      targetGroupId: 'SN-10699-102',
+      targetUniversityName: '西北工业大学',
+    },
+    {
+      id: 'src-uni-xidian',
+      name: '西安电子科技大学本科招生网（2027 物理六组与中外合作）',
+      province: 'SN',
+      kind: 'admission_plan_2027',
+      url: 'https://zsb.xidian.edu.cn/',
+      expectedWindow: '2027 年 5 月章程 / 6 月中旬分省多专业组计划',
+      checkFrequency: 'weekly',
+      enabled: true,
+      lastStatus: 'idle',
+      targetGroupId: 'SN-10701-103',
+      targetUniversityName: '西安电子科技大学',
+    },
+    {
+      id: 'src-uni-nwu',
+      name: '西北大学本科招生网（2027 分省计划与拆并动态）',
+      province: 'SN',
+      kind: 'admission_plan_2027',
+      url: 'https://zsb.nwu.edu.cn/',
+      expectedWindow: '2027 年 5 月章程 / 6 月中旬分省专业组计划',
+      checkFrequency: 'weekly',
+      enabled: true,
+      lastStatus: 'idle',
+      targetGroupId: 'SN-10697-105',
+      targetUniversityName: '西北大学',
     },
     {
       id: 'src-uni-ncepu',
@@ -121,6 +172,25 @@ export function buildDefaultPolicySources(): PolicySourceConfig[] {
 }
 
 /**
+ * 平滑补齐新增的官方默认信源（保留用户自定义信源与历史巡检状态）
+ */
+export function ensureDefaultPolicySources(existing: PolicySourceConfig[] | undefined): PolicySourceConfig[] {
+  const defaults = buildDefaultPolicySources();
+  if (!Array.isArray(existing) || existing.length === 0) return defaults;
+  const map = new Map(existing.map((s) => [s.id, s]));
+  const merged: PolicySourceConfig[] = [];
+  for (const d of defaults) {
+    merged.push(map.get(d.id) ?? d);
+  }
+  for (const s of existing) {
+    if (!defaults.some((d) => d.id === s.id)) {
+      merged.push(s);
+    }
+  }
+  return merged;
+}
+
+/**
  * 浏览器/Node 同构确定性 64-bit 双段 FNV-1a 内容指纹（16位十六进制，零 Node 内置模块依赖）
  */
 export function sha256Text(text: string): string {
@@ -145,22 +215,55 @@ export interface FetchProbeResponse {
 
 export type PolicyFetcher = (url: string) => Promise<FetchProbeResponse>;
 
-async function defaultHttpFetcher(url: string): Promise<FetchProbeResponse> {
+function decodeResponseBytes(bytes: Uint8Array, contentType: string): string {
+  const headerCharsetMatch = contentType.match(/charset\s*=\s*["']?([a-zA-Z0-9_-]+)/i);
+  const headerCharset = headerCharsetMatch?.[1]?.toLowerCase() ?? '';
+  if (/gbk|gb2312|gb18030/i.test(headerCharset)) {
+    try {
+      return new TextDecoder('gb18030').decode(bytes);
+    } catch {
+      // fallback to utf-8
+    }
+  }
+  const utf8Preview = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 4096));
+  const metaCharsetMatch = utf8Preview.match(/charset\s*=\s*["']?([a-zA-Z0-9_-]+)/i);
+  const metaCharset = metaCharsetMatch?.[1]?.toLowerCase() ?? '';
+  if (/gbk|gb2312|gb18030/i.test(metaCharset)) {
+    try {
+      return new TextDecoder('gb18030').decode(bytes);
+    } catch {
+      // fallback to utf-8
+    }
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
+export async function defaultHttpFetcher(url: string): Promise<FetchProbeResponse> {
   const res = await fetch(url, {
     method: 'GET',
+    redirect: 'follow',
     headers: {
-      'User-Agent': 'Gaokao2027Compass-PolicyRadar/1.0 (+local-personal-workstation)',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.5',
     },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(10000),
   });
   const contentType = res.headers.get('content-type') || 'text/html';
-  const bodyText = res.ok ? await res.text() : '';
-  return { ok: res.ok, status: res.status, contentType, bodyText };
+  if (!res.ok) {
+    return { ok: false, status: res.status, contentType, bodyText: '' };
+  }
+  if (/application\/pdf|application\/octet-stream|image\//i.test(contentType)) {
+    return { ok: true, status: res.status, contentType, bodyText: '' };
+  }
+  const buffer = await res.arrayBuffer();
+  const bodyText = decodeResponseBytes(new Uint8Array(buffer), contentType);
+  return { ok: true, status: res.status, contentType, bodyText };
 }
 
 /**
- * 巡检单个官方信源（只读探测 + 哈希比对 + 自动进入 Staging 暂存区，绝不直接覆盖正式库）
+ * 巡检单个官方信源（只读探测 + GBK/UTF-8 解码 + 公告列表提取 + 指纹比对 + 去重入 Staging，绝不直接覆盖正式库）
  */
 export async function probePolicySource(
   source: PolicySourceConfig,
@@ -175,15 +278,16 @@ export async function probePolicySource(
     const res = await fetcher(source.url);
 
     if (!res.ok) {
-      const manualHint =
-        res.status === 403 || res.status === 401 || res.status === 429
-          ? `官网返回 HTTP ${res.status}（存在访问频控或反爬保护），已自动降级为人工查核模式：请用浏览器打开该官方页后，将 2027 正文粘贴至下方「人工送审暂存区」。`
-          : `请求返回 HTTP ${res.status}，请稍后重试或手动打开官网查核。`;
+      const isAntiBot =
+        res.status === 403 || res.status === 401 || res.status === 412 || res.status === 429;
+      const manualHint = isAntiBot
+        ? `官网返回 HTTP ${res.status}（存在访问频控或反爬保护），已自动降级为人工查核模式：请用浏览器打开该官方页后，将 2027 正文粘贴至右侧「智能粘贴/人工送审区」。`
+        : `请求返回 HTTP ${res.status}，请稍后重试或手动打开官网查核。`;
       return {
         updatedSource: {
           ...source,
           lastCheckedAt: now,
-          lastStatus: res.status === 403 || res.status === 401 || res.status === 429 ? 'manual_required' : 'error',
+          lastStatus: isAntiBot ? 'manual_required' : 'error',
           lastError: manualHint,
         },
       };
@@ -200,10 +304,14 @@ export async function probePolicySource(
       };
     }
 
-    const signals = extractPolicySignalsFromHtmlOrText(res.bodyText);
+    const signals = extractPolicySignalsFromHtmlOrText(res.bodyText, source.url);
     const nextHash = sha256Text(signals.cleanText.slice(0, 12000));
     const isFirstBaseline = !source.lastHash;
     const hasChanged = Boolean(source.lastHash && source.lastHash !== nextHash);
+
+    const existingDedupeKeys = new Set(
+      state.pendingUpdates.map((u) => u.dedupeKey).filter((k): k is string => Boolean(k)),
+    );
 
     let stagedUpdate: PendingPolicyUpdate | undefined;
 
@@ -221,7 +329,8 @@ export async function probePolicySource(
           sourceNote: `自动监测自「${source.name}」：${signals.headline}`,
         };
         const diffs = computeProvinceRuleDiff(rules[targetProv], candidatePatch);
-        if (diffs.length > 0) {
+        const dedupeKey = `live-rule:${source.id}:${nextHash}`;
+        if (diffs.length > 0 && !existingDedupeKeys.has(dedupeKey)) {
           stagedUpdate = {
             id: `upd-rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             sourceId: source.id,
@@ -230,44 +339,53 @@ export async function probePolicySource(
             kind: 'province_rule',
             title: `【自动探测】${rules[targetProv].name} 2027 投档/志愿规则疑似变更`,
             detectedAt: now,
-            sourceUrl: source.url,
+            sourceUrl: signals.recentNotices[0]?.url || source.url,
             summary: `检测到官网页面更新（${signals.headline}），提取出 ${diffs.length} 项规则差异，需人工核对原文后签核生效。`,
             diffFields: diffs,
             payload: {
               provinceRulePatch: { ...candidatePatch, province: targetProv },
             },
             status: 'pending',
+            dedupeKey,
           };
         }
       }
 
-      if (!stagedUpdate) {
-        stagedUpdate = {
-          id: `upd-notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          sourceId: source.id,
-          sourceName: source.name,
-          province: source.province,
-          kind: 'policy_notice',
-          title: `【信源变更】${source.name}`,
-          detectedAt: now,
-          sourceUrl: source.url,
-          summary: `页面指纹由 ${source.lastHash ?? '首次建档'} 变为 ${nextHash}，命中关键词：${
-            signals.matchedKeywords.join(' / ') || '常规公告更新'
-          }。标题：${signals.headline}`,
-          diffFields: [
-            {
-              field: 'pageHash',
-              label: '官网正文指纹变化',
-              before: source.lastHeadline || source.lastHash || '无历史基线',
-              after: `${signals.headline}（指纹 ${nextHash}）`,
-              riskLevel: signals.detectedYear2027 ? 'high' : 'low',
+      if (!stagedUpdate && hasChanged) {
+        const dedupeKey = `live-notice:${source.id}:${nextHash}`;
+        if (!existingDedupeKeys.has(dedupeKey)) {
+          const topNotice = signals.recentNotices[0];
+          stagedUpdate = {
+            id: `upd-notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            sourceId: source.id,
+            sourceName: source.name,
+            province: source.province,
+            kind: 'policy_notice',
+            title: `【信源变更】${source.name}`,
+            detectedAt: now,
+            sourceUrl: topNotice?.url || source.url,
+            summary: `页面指纹由 ${source.lastHash ?? '首次建档'} 变为 ${nextHash}，命中关键词：${
+              signals.matchedKeywords.join(' / ') || '常规公告更新'
+            }。最新动态：${signals.headline}`,
+            diffFields: [
+              {
+                field: 'pageHash',
+                label: '官网正文指纹 / 最新动态',
+                before: source.lastHeadline || source.lastHash || '无历史基线',
+                after: `${signals.headline}（指纹 ${nextHash}）`,
+                riskLevel: signals.detectedYear2027 ? 'high' : 'low',
+              },
+            ],
+            payload: {
+              noticeText:
+                signals.recentNotices.length > 0
+                  ? signals.recentNotices.map((n) => `${n.publishedDate || ''} ${n.title} (${n.url})`).join('\n')
+                  : signals.cleanText.slice(0, 1000),
             },
-          ],
-          payload: {
-            noticeText: signals.cleanText.slice(0, 1000),
-          },
-          status: 'pending',
-        };
+            status: 'pending',
+            dedupeKey,
+          };
+        }
       }
     }
 
@@ -278,6 +396,7 @@ export async function probePolicySource(
         lastStatus: stagedUpdate ? 'changed' : 'unchanged',
         lastHash: nextHash,
         lastHeadline: signals.headline,
+        recentNotices: signals.recentNotices.length > 0 ? signals.recentNotices : source.recentNotices,
         lastError: undefined,
       },
       stagedUpdate,
@@ -289,10 +408,129 @@ export async function probePolicySource(
         ...source,
         lastCheckedAt: now,
         lastStatus: 'manual_required',
-        lastError: `本机联网巡检未能直连该官网（${msg}），可点击官网链接人工查核后粘贴正文送审。`,
+        lastError: `本机联网巡检未能直连该官网（${msg}），可点击「同步云端每日巡检快照」或点击官网链接人工查核。`,
       },
     };
   }
+}
+
+/**
+ * 受控并发巡检多个信源（默认并发 4，大幅缩短多官网巡检等待时间）
+ */
+export async function probePolicySourcesBatch(
+  targets: PolicySourceConfig[],
+  state: WorkspaceState,
+  fetcher: PolicyFetcher = defaultHttpFetcher,
+  concurrency = 4,
+): Promise<Array<{ updatedSource: PolicySourceConfig; stagedUpdate?: PendingPolicyUpdate }>> {
+  const results: Array<{ updatedSource: PolicySourceConfig; stagedUpdate?: PendingPolicyUpdate }> = new Array(
+    targets.length,
+  );
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < targets.length) {
+      const idx = cursor++;
+      results[idx] = await probePolicySource(targets[idx], state, fetcher);
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, targets.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * 智能粘贴 2027 政策公告文本一键解析并送入 Staging 暂存区
+ */
+export function stageSmartAnnouncement(
+  state: WorkspaceState,
+  input: {
+    rawText: string;
+    defaultProvince: ProvinceCode;
+    sourceUrl?: string;
+    sourceNote?: string;
+  },
+): { ok: true; update: PendingPolicyUpdate } | { ok: false; error: string } {
+  const raw = (input.rawText || '').trim();
+  if (raw.length < 12) {
+    return { ok: false, error: '请粘贴至少 12 个字符的官方政策公告或高校通知正文。' };
+  }
+  const parsed = parseSmartPolicyAnnouncement(raw, input.defaultProvince);
+  const now = new Date().toISOString();
+
+  if (parsed.detectedKind === 'province_rule' && (parsed.detectedProvince === 'SN' || parsed.detectedProvince === 'HN')) {
+    const prov: ProvinceCode = parsed.detectedProvince;
+    const currentRule = resolveProvinceRules(state.provinceRulesOverrides)[prov];
+    const patch: ProvinceRuleOverride = {
+      ...parsed.detectedRuleHints,
+      effectiveYear: 2027,
+      updatedAt: now,
+      sourceNote: input.sourceNote?.trim() || `智能解析公告：${parsed.headline}`,
+    };
+    const diffs = computeProvinceRuleDiff(currentRule, patch);
+    if (diffs.length > 0) {
+      return {
+        ok: true,
+        update: {
+          id: `upd-smart-rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sourceId: 'smart-paste',
+          sourceName: `智能解析 · ${currentRule.name} 2027 公告`,
+          province: prov,
+          kind: 'province_rule',
+          title: `【智能解析】${currentRule.name} 2027 规则变动（检出 ${diffs.length} 项）`,
+          detectedAt: now,
+          sourceUrl: input.sourceUrl?.trim() || '',
+          summary: `${patch.sourceNote}。命中关键词：${parsed.matchedKeywords.join(' / ') || '政策变动'}。`,
+          diffFields: diffs,
+          payload: {
+            provinceRulePatch: { ...patch, province: prov },
+          },
+          status: 'pending',
+        },
+      };
+    }
+  }
+
+  const diffFields: PendingPolicyUpdate['diffFields'] = [
+    {
+      field: 'smartAnnouncement',
+      label: '公告主旨与关键信号',
+      before: '库内尚无该条 2027 公告记录',
+      after: `${parsed.headline}${parsed.detectedYear2027 ? '（含 2027 明确口径）' : ''}`,
+      riskLevel: parsed.detectedYear2027 ? 'high' : 'medium',
+    },
+  ];
+
+  if (parsed.highRiskBrochureSnippets.length > 0) {
+    diffFields.push({
+      field: 'riskTerms',
+      label: '检出章程高危/限制条款',
+      before: '待比对具体院校专业组',
+      after: parsed.highRiskBrochureSnippets.join('；'),
+      riskLevel: 'high',
+    });
+  }
+
+  return {
+    ok: true,
+    update: {
+      id: `upd-smart-notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sourceId: 'smart-paste',
+      sourceName: input.sourceNote?.trim() || '智能粘贴 2027 官方公告',
+      province: parsed.detectedProvince,
+      kind: 'policy_notice',
+      title: `【智能解析】${parsed.headline}`,
+      detectedAt: now,
+      sourceUrl: input.sourceUrl?.trim() || '',
+      summary: `自动识别归属：${parsed.detectedProvince === 'SN' ? '陕西' : parsed.detectedProvince === 'HN' ? '湖南' : '全国通用'}；命中关键词：${parsed.matchedKeywords.join(' / ') || '常规公告'}。未发现省规则数值变动（若需改动某所高校章程/专业组计划，可切至对应标签送审）。`,
+      diffFields,
+      payload: {
+        noticeText: raw.slice(0, 1500),
+      },
+      status: 'pending',
+    },
+  };
 }
 
 /**
