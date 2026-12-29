@@ -16,6 +16,7 @@ import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalo
 import { buildFullDisciplineMajorGroups } from './seedFullDisciplineGroups';
 import { buildHunanRealCalibratedGroups } from './seedHunanGroups';
 import { buildFullScienceMajorGroups } from './seedScienceGroups';
+import { buildShaanxiRealCalibratedGroups } from './seedShaanxiGroups';
 
 /**
  * 基于 2025 / 2026 陕西省、湖南省公开一分一段表官方关键分段锚点构建逐分位次表
@@ -51,8 +52,14 @@ function buildOfficialAnchoredRankTable(
       [685, 290],
       [670, 904],
       [660, 1739],
+      [654, 2280],
       [650, 2889],
+      [648, 3150],
+      [647, 3330],
+      [645, 3590],
+      [644, 3690],
       [640, 4447],
+      [631, 5980],
       [630, 6305],
       [620, 8456],
       [610, 11106],
@@ -1634,21 +1641,30 @@ export function createInitialSeedState(): WorkspaceState {
     ...buildOfficialAnchoredRankTable('HN', 2025),
     ...buildOfficialAnchoredRankTable('HN', 2026),
   ];
-  // 按组 ID 合并（湖南省真实核实多组数据优先生效，过滤已被实录多组取代的旧演示组，避免同校重影与误导）
+  // 按组 ID 合并（陕西 & 湖南真实核实多组数据优先生效，过滤已被实录多组取代的旧演示组，避免同校重影与误导）
+  const shaanxiRealGroups = buildShaanxiRealCalibratedGroups();
   const hunanRealGroups = buildHunanRealCalibratedGroups();
-  const hunanRealIdSet = new Set(hunanRealGroups.map((g) => g.id));
+  const realPriorityIdSet = new Set([
+    ...shaanxiRealGroups.map((g) => g.id),
+    ...hunanRealGroups.map((g) => g.id),
+  ]);
   const supersededDemoIds = new Set([
+    // 陕西已被实录多组取代的旧演示组
+    'SN-10698-108', // 已由实录 SN-10698-102(医学部102组 25:615/7946) & 104(医学部103组 25:604/10314) 取代
+    'SN-10712-103', // 已由实录 SN-10712-105/107/106/110（西农4组实录）取代
+    // 湖南已被实录多组取代的旧演示组
     'HN-10533-119', // 已由实录 HN-10533-211 邓迪国际学院 612分/13537名 取代
     'HN-10532-104', // 已由实录 HN-10532-106(634分)/105(630分)/310(国家专项609分) 取代
     'HN-10054-102', // 已由实录 HN-10054-103(649分)/101(物理不限612分) 取代
   ]);
   const isActiveLegacy = (g: MajorGroup) =>
-    !hunanRealIdSet.has(g.id) && !supersededDemoIds.has(g.id);
+    !realPriorityIdSet.has(g.id) && !supersededDemoIds.has(g.id);
   const rawBaseGroups = [
     ...buildSeedMajorGroups().filter(isActiveLegacy),
     ...buildFullDisciplineMajorGroups().filter(isActiveLegacy),
     ...buildFullScienceMajorGroups().filter(isActiveLegacy),
     ...buildBranchCampusMajorGroups().filter(isActiveLegacy),
+    ...shaanxiRealGroups,
     ...hunanRealGroups,
   ];
   const majorGroups = calibrateGroupsWithDualYearTables(
@@ -1764,9 +1780,9 @@ export function createInitialSeedState(): WorkspaceState {
   const env = typeof process !== 'undefined' && process.env ? process.env : {};
 
   return {
-    version: 10,
+    version: 11,
     dataNotice:
-      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】及【6大高性价比名校异地校区】，校准陕/湘 25/26 实录投档数据，并结合峰学蔚来实战方法论内置「毕业路径引擎、8大行业直通车、大类分流排雷与2027政策雷达」。',
+      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】及【6大高性价比名校异地校区】，并完成【陕西 8 校 28 组 + 湖南 7 校 20 组】25/26 实录投档校准（其余院校为双一流全名录预演参考线，已逐组显式标注）。',
     rankBands,
     majorGroups,
     candidates,

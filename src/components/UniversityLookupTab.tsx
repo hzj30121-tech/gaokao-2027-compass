@@ -48,8 +48,12 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
   onInspectDiff,
   onDataChanged,
 }) => {
-  const [query, setQuery] = useState('华北电力大学');
-  const [tierFilter, setTierFilter] = useState<'全部' | '985' | '211' | '双一流' | '省属强校'>('全部');
+  const [query, setQuery] = useState(
+    candidate.province === 'SN' ? '西安交通大学' : '中南大学',
+  );
+  const [tierFilter, setTierFilter] = useState<
+    '全部' | '实录校准' | '本省高校' | '985' | '异地校区' | '211' | '双一流' | '省属强校'
+  >('全部');
   const [dirLimit, setDirLimit] = useState(36);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
 
@@ -76,23 +80,48 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
     [candidate.province, majorGroups, rankBands],
   );
 
+  const localProvinceName = candidate.province === 'SN' ? '陕西' : '湖南';
+
   const tierCounts = useMemo(() => {
     const c985 = directory.filter((u) => u.universityTiers.includes('985')).length;
     const c211 = directory.filter((u) => u.universityTiers.includes('211')).length;
     const cDfc = directory.filter((u) => u.universityTiers.includes('双一流')).length;
-    const cOther = directory.filter((u) => !u.universityTiers.includes('双一流')).length;
-    return { c985, c211, cDfc, cOther };
-  }, [directory]);
+    const cBranch = directory.filter(
+      (u) => u.universityTiers.includes('985异地校区') || u.universityTiers.includes('211异地校区'),
+    ).length;
+    const cLocal = directory.filter((u) => u.provinceLocation === localProvinceName).length;
+    const cRealUnis = directory.filter((u) => u.realCalibratedCount > 0).length;
+    const cRealGroups = directory.reduce((s, u) => s + u.realCalibratedCount, 0);
+    const cTotalGroups = directory.reduce((s, u) => s + u.groupCount, 0);
+    const cOther = directory.filter(
+      (u) =>
+        !u.universityTiers.includes('双一流') &&
+        !u.universityTiers.includes('985异地校区') &&
+        !u.universityTiers.includes('211异地校区'),
+    ).length;
+    return { c985, c211, cDfc, cBranch, cLocal, cRealUnis, cRealGroups, cTotalGroups, cOther };
+  }, [directory, localProvinceName]);
 
   const filteredDirectory = useMemo(() => {
     return directory.filter((u) => {
+      if (tierFilter === '实录校准') return u.realCalibratedCount > 0;
+      if (tierFilter === '本省高校') return u.provinceLocation === localProvinceName;
       if (tierFilter === '985') return u.universityTiers.includes('985');
+      if (tierFilter === '异地校区') {
+        return u.universityTiers.includes('985异地校区') || u.universityTiers.includes('211异地校区');
+      }
       if (tierFilter === '211') return u.universityTiers.includes('211');
       if (tierFilter === '双一流') return u.universityTiers.includes('双一流');
-      if (tierFilter === '省属强校') return !u.universityTiers.includes('双一流');
+      if (tierFilter === '省属强校') {
+        return (
+          !u.universityTiers.includes('双一流') &&
+          !u.universityTiers.includes('985异地校区') &&
+          !u.universityTiers.includes('211异地校区')
+        );
+      }
       return true;
     });
-  }, [directory, tierFilter]);
+  }, [directory, tierFilter, localProvinceName]);
 
   const profiles = useMemo(
     () =>
@@ -108,8 +137,25 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
 
   const hotQueries =
     candidate.province === 'SN'
-      ? ['华北电力大学', '西安交通大学', '西北工业大学', '西安电子科技大学', '武汉大学', '中央财经大学', '中国政法大学']
-      : ['华北电力大学', '中南大学', '湖南大学', '国防科技大学', '武汉大学', '华中科技大学', '西安电子科技大学'];
+      ? [
+          '西安交通大学',
+          '西北工业大学',
+          '西安电子科技大学',
+          '华北电力大学',
+          '西北大学',
+          '西北农林科技大学',
+          '陕西师范大学',
+          '长安大学',
+        ]
+      : [
+          '中南大学',
+          '国防科技大学',
+          '湖南大学',
+          '电子科技大学',
+          '西安电子科技大学',
+          '华北电力大学',
+          '重庆大学',
+        ];
 
   const openQuickAddWithQuery = () => {
     setFormUniName(query.trim() || '');
@@ -205,7 +251,7 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-slate-500">热门目标校直达：</span>
+          <span className="text-emerald-700 font-bold">✓ 已实录校准重点校直达：</span>
           {hotQueries.map((name) => (
             <button
               key={name}
@@ -214,7 +260,7 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
               className={`px-2.5 py-1 rounded-full border font-medium cursor-pointer ${
                 query === name
                   ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
+                  : 'bg-emerald-50/70 text-emerald-900 border-emerald-200 hover:border-indigo-300'
               }`}
             >
               {name}
@@ -233,8 +279,23 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
             }`}
           >
-            浏览全部 {directory.length} 所高校（985:{tierCounts.c985} / 211:{tierCounts.c211} / 双一流:{tierCounts.cDfc}）
+            浏览全部 {directory.length} 校（实录 {tierCounts.cRealUnis} 校 {tierCounts.cRealGroups} 组 · 总计 {tierCounts.cTotalGroups} 组）
           </button>
+        </div>
+
+        {/* 数据完整性与真实度透明状态条 */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              <strong>院校覆盖：</strong>全部 <strong>{tierCounts.c985}</strong> 所 985 · <strong>{tierCounts.c211}</strong> 所 211 · <strong>{tierCounts.cDfc}</strong> 双一流 · <strong>{tierCounts.cBranch}</strong> 所异地校区
+            </span>
+            <span className="text-emerald-700 font-bold">
+              ✓ 25/26 实录投档校准：{tierCounts.cRealUnis} 所核心高校 / {tierCounts.cRealGroups} 个专业组
+            </span>
+          </div>
+          <span className="text-slate-500">
+            其余 {tierCounts.cTotalGroups - tierCounts.cRealGroups} 组为全名录预演参考线（支持 30 秒单校补录或 CSV 替换为官方终版）
+          </span>
         </div>
 
         {formMsg && (
@@ -485,7 +546,10 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
             {(
               [
                 ['全部', `全部 (${directory.length})`],
+                ['实录校准', `✓ 25/26 实录校准 (${tierCounts.cRealUnis}校·${tierCounts.cRealGroups}组)`],
+                ['本省高校', `${localProvinceName}本省高校 (${tierCounts.cLocal})`],
                 ['985', `985工程 (${tierCounts.c985}/39)`],
+                ['异地校区', `名校异地校区 (${tierCounts.cBranch})`],
                 ['211', `211工程 (${tierCounts.c211})`],
                 ['双一流', `第二轮双一流 (${tierCounts.cDfc})`],
                 ['省属强校', `省属/行业强校 (${tierCounts.cOther})`],
@@ -517,7 +581,14 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
                 className="bg-white rounded-xl border border-slate-200 p-3.5 hover:border-indigo-400 cursor-pointer transition-all shadow-xs space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">{uni.universityName}</h3>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{uni.universityName}</span>
+                    {uni.realCalibratedCount > 0 && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                        ✓ {uni.realCalibratedCount}组实录
+                      </span>
+                    )}
+                  </h3>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
                     {uni.groupCount} 组
                   </span>

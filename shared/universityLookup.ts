@@ -70,8 +70,10 @@ const UNIVERSITY_ALIAS_MAP: Record<string, string[]> = {
   海军军医大学: ['海军军医', '二医大', '91030'],
   华北电力大学: ['华电', '华北电力', 'ncepu', '10054', '10079'],
   西安交通大学: ['西交', '西交大', 'xjtu', '10698'],
-  西北工业大学: ['西工大', 'nwpu', '10699'],
+  西北工业大学: ['西工大', '西工', 'nwpu', '10699'],
   西安电子科技大学: ['西电', 'xidian', '10701'],
+  西北大学: ['西大', '西北大', 'nwu', '10697'],
+  长安大学: ['长大', '长安大', 'chd', '10710'],
   电子科技大学: ['成电', 'uestc', '10614'],
   北京邮电大学: ['北邮', 'bupt', '10013'],
   中南大学: ['中南', '湘雅', 'csu', '10533'],
@@ -110,8 +112,10 @@ export interface UniversityDirectoryItem {
   universityCode: string;
   universityTiers: string[];
   city: string;
+  provinceLocation: string;
   postgradRate: number;
   groupCount: number;
+  realCalibratedCount: number;
   totalPlanCount: number;
   minScore2026: number | null;
   maxScore2026: number | null;
@@ -239,8 +243,10 @@ export function listUniversitiesInProvince(
         universityCode: first.universityCode,
         universityTiers: first.universityTiers,
         city: first.city,
+        provinceLocation: first.provinceLocation,
         postgradRate: first.postgradRate,
         groupCount: list.length,
+        realCalibratedCount: list.filter((g) => !g.isDemoData).length,
         totalPlanCount: totalPlan,
         minScore2026: scores26.length > 0 ? Math.min(...scores26) : null,
         maxScore2026: scores26.length > 0 ? Math.max(...scores26) : null,

@@ -47,7 +47,7 @@ import {
 import { createInitialSeedState } from '../server/seedData';
 import type { BootstrapPayload } from './api';
 
-const STORAGE_KEY = 'gaokao-2027-compass-browser-state-v10';
+const STORAGE_KEY = 'gaokao-2027-compass-browser-state-v11';
 
 class BrowserWorkspaceStore {
   private memState: WorkspaceState | null = null;
@@ -61,7 +61,7 @@ class BrowserWorkspaceStore {
           const parsed = JSON.parse(raw) as WorkspaceState;
           if (
             parsed &&
-            parsed.version >= 10 &&
+            parsed.version >= 11 &&
             Array.isArray(parsed.majorGroups) &&
             Array.isArray(parsed.candidates)
           ) {

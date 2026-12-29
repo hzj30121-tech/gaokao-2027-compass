@@ -871,4 +871,77 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     }
     expect(shiftedIds).toEqual(['SN-10697-102']);
   });
+
+  it('陕西省 8 校 28 组 25/26 实录投档精确校准与简称/校区检索全景核验', () => {
+    const realSn = snGroups.filter((g) => !g.isDemoData);
+    expect(realSn.length).toBe(28);
+
+    // 已被实录多组取代的旧演示组不得残留重影
+    const snIds = new Set(snGroups.map((g) => g.id));
+    expect(snIds.has('SN-10698-108')).toBe(false);
+    expect(snIds.has('SN-10712-103')).toBe(false);
+
+    // 校验 2026 在陕公布的核心实录组（0 分误差精准对齐）
+    const exact2026: Array<[string, number, number]> = [
+      ['SN-10698-101', 654, 2280], // 西交101组
+      ['SN-10699-102', 644, 3657], // 西工大101组
+      ['SN-10701-101', 648, 3110], // 西电101院士班
+      ['SN-10701-102', 645, 3601], // 西电102创新班
+      ['SN-10701-103', 631, 5911], // 西电103常规工科
+      ['SN-10701-104', 622, 8026], // 西电104物理不限
+      ['SN-10054-101', 647, 3356], // 华电领军班
+      ['SN-10054-102', 631, 6120], // 华电电气信息组
+    ];
+    for (const [id, score26, rank26] of exact2026) {
+      const grp = snGroups.find((g) => g.id === id)!;
+      expect(grp, `缺失陕西2026实录组 ${id}`).toBeDefined();
+      const h26 = grp.history.find((h) => h.year === 2026)!;
+      expect(h26.minScore).toBe(score26);
+      expect(h26.minRank).toBe(rank26);
+    }
+
+    // 校验 2025 陕西新高考元年本省名校实录组（精确到个位名次）
+    const exact2025: Array<[string, number, number]> = [
+      ['SN-10698-101', 648, 2814],
+      ['SN-10698-103', 644, 3176],
+      ['SN-10698-102', 615, 7946],
+      ['SN-10698-104', 604, 10314],
+      ['SN-10699-102', 641, 3619],
+      ['SN-10701-103', 626, 5884],
+      ['SN-10701-201', 623, 6401],
+      ['SN-10701-109', 609, 9237],
+      ['SN-10697-105', 603, 10435],
+      ['SN-10712-105', 595, 12598],
+      ['SN-10718-141', 586, 15093],
+      ['SN-10710-101', 583, 16071],
+    ];
+    for (const [id, score25, rank25] of exact2025) {
+      const grp = snGroups.find((g) => g.id === id)!;
+      expect(grp, `缺失陕西2025实录组 ${id}`).toBeDefined();
+      const h25 = grp.history.find((h) => h.year === 2025)!;
+      expect(Math.abs(h25.minScore - score25)).toBeLessThanOrEqual(1);
+      expect(h25.minRank).toBe(rank25);
+    }
+
+    // 校验陕西高频简称精准检索（西大/长大/西交/西工大/西电）
+    for (const [alias, expectedName, minGroups] of [
+      ['西交', '西安交通大学', 5],
+      ['西电', '西安电子科技大学', 6],
+      ['西大', '西北大学', 5],
+      ['西农', '西北农林科技大学', 4],
+      ['陕师大', '陕西师范大学', 4],
+      ['长大', '长安大学', 2],
+    ] as const) {
+      const res = queryUniversityProfiles({
+        query: alias,
+        province: 'SN',
+        groups: seed.majorGroups,
+        rankBands: seed.rankBands,
+        candidate: snCand,
+      });
+      const hit = res.find((p) => p.universityName === expectedName);
+      expect(hit, `简称 ${alias} 未命中 ${expectedName}`).toBeDefined();
+      expect(hit!.groupCount).toBeGreaterThanOrEqual(minGroups);
+    }
+  });
 });
