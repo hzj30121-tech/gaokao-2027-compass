@@ -919,7 +919,7 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
       const grp = snGroups.find((g) => g.id === id)!;
       expect(grp, `缺失陕西2025实录组 ${id}`).toBeDefined();
       const h25 = grp.history.find((h) => h.year === 2025)!;
-      expect(Math.abs(h25.minScore - score25)).toBeLessThanOrEqual(1);
+      expect(h25.minScore).toBe(score25);
       expect(h25.minRank).toBe(rank25);
     }
 
