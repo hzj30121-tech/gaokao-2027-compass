@@ -10,6 +10,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
+import { PROVENANCE_META, resolveGroupProvenance } from '@shared/dataProvenance';
 import {
   listUniversitiesInProvince,
   queryUniversityProfiles,
@@ -729,15 +730,21 @@ export const UniversityLookupTab: React.FC<UniversityLookupTabProps> = ({
                             <span className="text-xs px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium">
                               纯净度 {evaluation.purityPct}%
                             </span>
-                            <span
-                              className={`text-[11px] px-2 py-0.5 rounded font-semibold border ${
-                                group.isDemoData === false
-                                  ? 'bg-sky-50 text-sky-800 border-sky-200'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200'
-                              }`}
-                            >
-                              {group.isDemoData === false ? '✓ 25/26 实录投档校准' : '预演参考线'}
-                            </span>
+                            {(() => {
+                              const prov = resolveGroupProvenance(group);
+                              return (
+                                <span
+                                  title={prov.note}
+                                  className={`text-[11px] px-2 py-0.5 rounded font-semibold border ${PROVENANCE_META[prov.level].badgeClass}`}
+                                >
+                                  {prov.level === 'official_exact'
+                                    ? '✓ 官方实录'
+                                    : prov.level === 'proxy_equated'
+                                      ? '⚠ 等位估算(待核表)'
+                                      : '预演参考线'}
+                                </span>
+                              );
+                            })()}
                           </div>
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                             <span>

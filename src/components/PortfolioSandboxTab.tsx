@@ -13,6 +13,7 @@ import {
   Activity,
   FileSearch,
 } from 'lucide-react';
+import { PROVENANCE_META, resolveGroupProvenance } from '@shared/dataProvenance';
 import type {
   EliteStrategyPreset,
   GroupEvaluation,
@@ -214,6 +215,21 @@ export const PortfolioSandboxTab: React.FC<PortfolioSandboxTabProps> = ({
                           <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
                             {ev.strategyTag}
                           </span>
+                          {(() => {
+                            const prov = resolveGroupProvenance(ev.group);
+                            return (
+                              <span
+                                title={prov.note}
+                                className={`text-[11px] px-1.5 py-0.5 rounded font-semibold border ${PROVENANCE_META[prov.level].badgeClass}`}
+                              >
+                                {prov.level === 'official_exact'
+                                  ? '✓ 官方实录'
+                                  : prov.level === 'proxy_equated'
+                                    ? '⚠ 等位估算'
+                                    : '预演参考'}
+                              </span>
+                            );
+                          })()}
                           {ev.poisonPillPct >= 25 && (
                             <span className="text-[11px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">
                               毒丸 {ev.poisonPillPct}%

@@ -594,6 +594,7 @@ app.post('/api/major-groups/quick-add', (req, res) => {
   const uniCode = (body.universityCode || `${Date.now().toString().slice(-5)}`).trim();
   const groupId = `${province}-${uniCode}-${groupCode}`;
 
+  const verifiedDate = new Date().toISOString().slice(0, 10);
   const history: MajorGroup['history'] = [
     {
       year: 2026,
@@ -602,6 +603,8 @@ app.post('/api/major-groups/quick-add', (req, res) => {
       planCount: totalPlan,
       majors: majorsList,
       subjectReq: body.subjectReq,
+      provenance: 'official_exact',
+      sourceNote: `用户单校快捷补录（${verifiedDate}）`,
     },
   ];
   if (rank25 && score25) {
@@ -612,6 +615,8 @@ app.post('/api/major-groups/quick-add', (req, res) => {
       planCount: totalPlan,
       majors: majorsList,
       subjectReq: body.subjectReq,
+      provenance: 'official_exact',
+      sourceNote: `用户单校快捷补录（${verifiedDate}）`,
     });
   }
 
@@ -654,6 +659,9 @@ app.post('/api/major-groups/quick-add', (req, res) => {
     })),
     history,
     isDemoData: false,
+    dataProvenance: 'official_exact',
+    dataSourceNote: `用户单校快捷补录（${verifiedDate}）`,
+    dataVerifiedAt: verifiedDate,
   };
 
   store.updateState((draft) => {

@@ -587,11 +587,30 @@ export const browserLocalApi = {
     const tuition = Number.isFinite(Number(body.tuition)) ? Number(body.tuition) : 5500;
     const uniCode = (body.universityCode || `${Date.now().toString().slice(-5)}`).trim();
     const subjectReq = (body.subjectReq || '物理+化学') as SubjectRequirement;
+    const verifiedDate = new Date().toISOString().slice(0, 10);
     const history: MajorGroup['history'] = [
-      { year: 2026, minScore: score26, minRank: rank26, planCount: totalPlan, majors: majorsList, subjectReq },
+      {
+        year: 2026,
+        minScore: score26,
+        minRank: rank26,
+        planCount: totalPlan,
+        majors: majorsList,
+        subjectReq,
+        provenance: 'official_exact',
+        sourceNote: `用户单校快捷补录（${verifiedDate}）`,
+      },
     ];
     if (rank25 && score25) {
-      history.push({ year: 2025, minScore: score25, minRank: rank25, planCount: totalPlan, majors: majorsList, subjectReq });
+      history.push({
+        year: 2025,
+        minScore: score25,
+        minRank: rank25,
+        planCount: totalPlan,
+        majors: majorsList,
+        subjectReq,
+        provenance: 'official_exact',
+        sourceNote: `用户单校快捷补录（${verifiedDate}）`,
+      });
     }
     const newGroup: MajorGroup = {
       id: `${province}-${uniCode}-${groupCode}`,
@@ -630,6 +649,9 @@ export const browserLocalApi = {
       })),
       history,
       isDemoData: false,
+      dataProvenance: 'official_exact',
+      dataSourceNote: `用户单校快捷补录（${verifiedDate}）`,
+      dataVerifiedAt: verifiedDate,
     };
     browserStore.update((draft) => {
       draft.majorGroups = draft.majorGroups.filter((g) => g.id !== newGroup.id);

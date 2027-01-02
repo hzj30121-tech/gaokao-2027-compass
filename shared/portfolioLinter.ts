@@ -1,4 +1,5 @@
 import { assessGroupCareerPlaybook, CAREER_GOAL_META } from './careerPlaybook';
+import { auditPlanProvenance } from './dataProvenance';
 import { PROVINCE_RULES, type ProvinceRuleConfig } from './provinceRules';
 import type {
   BrochureAuditReport,
@@ -337,6 +338,41 @@ export function lintPortfolio(
       title: '缺少绝对兜底锚点志愿',
       detail: '志愿表中没有任何一个“录中概率 ≥ 94% 且服从调剂”的兜底专业组。',
       suggestion: '请在最后 2~3 个槽位放入位次明显低于考生预估位次的稳妥兜底专业组。',
+    });
+  }
+
+  // 数据血缘终版红黄灯审计：严防把“预演参考/等位估算”直接当成官方实录提交终稿
+  const provenanceAudit = auditPlanProvenance(ordered, evaluationMap);
+  if (provenanceAudit.demoSeedCount > 0) {
+    const demoSlots = provenanceAudit.unverifiedSlots.filter((s) => s.level === 'demo_seed');
+    const previewList = demoSlots
+      .slice(0, 4)
+      .map((s) => `#${s.order} ${s.universityName}${s.groupCode}`)
+      .join('、');
+    issues.push({
+      id: 'unverified-demo-data',
+      code: 'UNVERIFIED_DEMO_DATA_IN_PLAN',
+      severity: 'error',
+      title: `终版拦截：方案含 ${provenanceAudit.demoSeedCount} 个内置预演参考组（非官方实录）`,
+      detail: `涉及槽位：${previewList}${demoSlots.length > 4 ? ` 等共 ${demoSlots.length} 组` : ''}。内置双一流预演参考线仅用于 2027 高考前策略演练，绝不可直接作为正式填报依据。`,
+      suggestion:
+        '请前往「方案对比与数据中心」导入省教育考试院 2026/2027 官方 Excel/CSV 实录表替换，使终版志愿表达到 100% 官方实录。',
+    });
+  }
+  if (provenanceAudit.proxyEquatedCount > 0) {
+    const proxySlots = provenanceAudit.unverifiedSlots.filter((s) => s.level === 'proxy_equated');
+    const previewList = proxySlots
+      .slice(0, 4)
+      .map((s) => `#${s.order} ${s.universityName}${s.groupCode}`)
+      .join('、');
+    issues.push({
+      id: 'proxy-equated-data',
+      code: 'PROXY_EQUATED_DATA_IN_PLAN',
+      severity: 'warning',
+      title: `数据血缘提醒：方案含 ${provenanceAudit.proxyEquatedCount} 个等位校准/代理估算组（待核对原表）`,
+      detail: `涉及槽位：${previewList}${proxySlots.length > 4 ? ` 等共 ${proxySlots.length} 组` : ''}。这些专业组含单年实录 + 一分一段等位推算值，可能与当年真实投档存在偏差。`,
+      suggestion:
+        '2027 正式填报前请核对省教育考试院 2026 官方投档原表，并通过 Excel/CSV 导入升级为「官方实录」。',
     });
   }
 

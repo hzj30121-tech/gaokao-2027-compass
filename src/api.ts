@@ -18,6 +18,7 @@ import type {
   SubjectRequirement,
 } from '@shared/types';
 import type { ProvinceRuleConfig } from '@shared/provinceRules';
+import { buildChineseExcelTemplate } from '../server/csvImporter';
 import { browserLocalApi, getCsvTemplateContent } from './localEngine';
 
 export interface BootstrapPayload {
@@ -360,6 +361,21 @@ export const api = {
   downloadCsvTemplate: (kind: 'rank-band' | 'major-detail' | 'major-group') => {
     const { filename, content } = getCsvTemplateContent(kind);
     const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  downloadXlsxTemplate: (kind: 'rank-band' | 'major-detail' | 'major-group') => {
+    const { filename, bytes } = buildChineseExcelTemplate(kind);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

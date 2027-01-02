@@ -16,6 +16,7 @@ import {
   ChevronsUpDown,
   Sparkles,
 } from 'lucide-react';
+import { PROVENANCE_META, resolveGroupProvenance } from '@shared/dataProvenance';
 import { ALL_DISCIPLINE_BUCKETS } from '@shared/disciplineCatalog';
 import { getDualYearComparisonTable } from '@shared/rankConverter';
 import { lookupHistoricalAdmissionsByScore } from '@shared/scoreLookup';
@@ -745,15 +746,21 @@ export const ScoreLookupTab: React.FC<ScoreLookupTabProps> = ({
                                 <span className="text-xs text-slate-600 truncate max-w-[300px]">
                                   {group.groupName}
                                 </span>
-                                {!group.isDemoData ? (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    ✓ 实录校准
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                                    预演参考
-                                  </span>
-                                )}
+                                {(() => {
+                                  const prov = resolveGroupProvenance(group);
+                                  return (
+                                    <span
+                                      title={prov.note}
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${PROVENANCE_META[prov.level].badgeClass}`}
+                                    >
+                                      {prov.level === 'official_exact'
+                                        ? '✓ 官方实录'
+                                        : prov.level === 'proxy_equated'
+                                          ? '⚠ 等位估算'
+                                          : '预演参考'}
+                                    </span>
+                                  );
+                                })()}
                                 {group.batchType !== '本科普通批' && (
                                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
                                     {group.batchType}

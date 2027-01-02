@@ -21,12 +21,21 @@ export type ConfidenceLevel = '高' | '中' | '低';
 
 export type StrategyTag = '冲' | '稳' | '保' | '兜底';
 
+/**
+ * 细粒度数据血缘标签（缺失留空、可溯源、代理估算绝不冒充实录）
+ * - official_exact: 省考试院/高校官方原表实录（用户正式导入或双年官方公布投档线）
+ * - proxy_equated: 等位校准/代理估算（单年实录+一分一段等位推算，或分段锚点插值）
+ * - demo_seed: 系统内置预演参考数据（2027 正式填报前须替换为官方实录）
+ */
+export type DataProvenance = 'official_exact' | 'proxy_equated' | 'demo_seed';
+
 export interface RankBandEntry {
   year: number;
   province: ProvinceCode;
   score: number;
   count: number;
   cumulativeRank: number;
+  provenance?: DataProvenance;
 }
 
 export interface SingleSubjectMin {
@@ -68,6 +77,8 @@ export interface HistoricalGroupSnapshot {
   planCount: number;
   majors: string[];
   subjectReq: SubjectRequirement;
+  provenance?: DataProvenance;
+  sourceNote?: string;
 }
 
 export interface MajorGroup {
@@ -96,6 +107,12 @@ export interface MajorGroup {
   /** 高校招生章程摘录或全文（用于方案C尽调） */
   brochureText?: string;
   isDemoData?: boolean;
+  /** 细粒度数据血缘级别：明确区分官方实录、等位校准代理与预演参考 */
+  dataProvenance?: DataProvenance;
+  /** 数据来源/校准口径说明（可追溯） */
+  dataSourceNote?: string;
+  /** 数据核验/导入日期（YYYY-MM-DD） */
+  dataVerifiedAt?: string;
 }
 
 export interface ScenarioPoint {
@@ -415,6 +432,10 @@ export interface ImportValidationResult<T> {
   totalRows: number;
   acceptedRows: T[];
   issues: ImportValidationIssue[];
+  /** 中文/别名表头自动映射明细（原始列名 -> 标准字段名） */
+  mappedHeaders?: Record<string, string>;
+  /** 脏格式自动清洗/修正提示（如去单位、省名归一化、分位填反互换） */
+  autoFixNotes?: string[];
 }
 
 export interface LlmSettings {
