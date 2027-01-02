@@ -744,6 +744,23 @@ export interface PolicySyncSummary {
   pendingUpdates: PendingPolicyUpdate[];
 }
 
+export type SoftCheckKey =
+  | 'campusLife'
+  | 'transferReality'
+  | 'streamingReality'
+  | 'postgradAndCulture'
+  | 'safetyAndReputation';
+
+export type SoftDueDiligenceStatus = 'unchecked' | 'pass' | 'caution' | 'blocker';
+
+export interface SoftDueDiligenceRecord {
+  groupId: string;
+  universityName: string;
+  checks: Record<SoftCheckKey, SoftDueDiligenceStatus>;
+  notes: string;
+  updatedAt: string;
+}
+
 export interface WorkspaceState {
   version: number;
   dataNotice: string;
@@ -752,6 +769,7 @@ export interface WorkspaceState {
   candidates: CandidateProfile[];
   plans: PortfolioPlan[];
   brochureReports: Record<string, BrochureAuditReport>;
+  softDiligence?: Record<string, SoftDueDiligenceRecord>;
   completedMilestones: string[];
   provinceRulesOverrides: Partial<Record<ProvinceCode, ProvinceRuleOverride>>;
   policySources: PolicySourceConfig[];

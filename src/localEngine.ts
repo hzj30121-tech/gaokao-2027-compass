@@ -33,6 +33,7 @@ import type {
   PortfolioSlot,
   ProvinceCode,
   RankBandEntry,
+  SoftDueDiligenceRecord,
   SubjectRequirement,
   WorkspaceState,
 } from '@shared/types';
@@ -156,6 +157,7 @@ export const browserLocalApi = {
       candidates: state.candidates,
       plans: state.plans,
       brochureReports: state.brochureReports,
+      softDiligence: state.softDiligence ?? {},
       completedMilestones: state.completedMilestones ?? [],
       llmSettings: {
         ...state.llmSettings,
@@ -163,6 +165,22 @@ export const browserLocalApi = {
         hasApiKey: Boolean(state.llmSettings.apiKey),
       },
     };
+  },
+
+  async saveSoftDiligence(
+    groupId: string,
+    record: SoftDueDiligenceRecord,
+  ): Promise<SoftDueDiligenceRecord> {
+    const saved: SoftDueDiligenceRecord = {
+      ...record,
+      groupId,
+      updatedAt: new Date().toISOString().slice(0, 10),
+    };
+    browserStore.update((draft) => {
+      if (!draft.softDiligence) draft.softDiligence = {};
+      draft.softDiligence[groupId] = saved;
+    });
+    return saved;
   },
 
   async updateCandidate(id: string, patch: Partial<CandidateProfile>): Promise<CandidateProfile> {
@@ -416,6 +434,7 @@ export const browserLocalApi = {
       simulation,
       state.brochureReports,
       activeRule,
+      state.softDiligence,
     );
     return { simulation, lintIssues };
   },

@@ -1,6 +1,7 @@
 import { assessGroupCareerPlaybook, CAREER_GOAL_META } from './careerPlaybook';
 import { auditPlanProvenance } from './dataProvenance';
 import { PROVINCE_RULES, type ProvinceRuleConfig } from './provinceRules';
+import { summarizeSoftDiligence } from './softDueDiligence';
 import type {
   BrochureAuditReport,
   CandidateProfile,
@@ -8,12 +9,13 @@ import type {
   LintIssue,
   MonteCarloResult,
   PortfolioSlot,
+  SoftDueDiligenceRecord,
 } from './types';
 
 /**
  * 志愿表 Linter 静态排雷审计器（航空/医疗 Checklist 思维）
  * 强制拦截：选科不符、梯度倒挂、保底断层、不服从调剂高危退档、毒丸专业组调剂风险、体检/单科受限、高学费预警、陕西拆组失真警告、
- * 以及方案 C 闭环联动：AI 招生章程尽调室检出的高风险已核验暗坑！
+ * 方案 C 章程尽调暗坑、数据血缘终版门禁，以及终选校软排雷尽调一票否决项！
  */
 export function lintPortfolio(
   slots: PortfolioSlot[],
@@ -22,6 +24,7 @@ export function lintPortfolio(
   simResult: MonteCarloResult,
   brochureReports?: Record<string, BrochureAuditReport>,
   provinceRuleOverride?: ProvinceRuleConfig,
+  softDiligence?: Record<string, SoftDueDiligenceRecord>,
 ): LintIssue[] {
   const issues: LintIssue[] = [];
   const rule = provinceRuleOverride ?? PROVINCE_RULES[candidate.province];
@@ -327,6 +330,41 @@ export function lintPortfolio(
         detail: `${ev.group.universityName} ${ev.group.groupCode}：${playbook.careerFitReason}`,
         suggestion: '可前往「3000–10000 优选策略」核对毕业出口画像，或更换更契合目标行业直通车的专业组。',
       });
+    }
+
+    // 终选校软排雷尽调联动：命中家长标记的“一票否决”直接亮红灯拦截，“存疑”亮黄灯提示
+    if (softDiligence) {
+      const sd = softDiligence[slot.groupId];
+      if (sd) {
+        const summary = summarizeSoftDiligence(sd);
+        if (summary.blockerCount > 0) {
+          issues.push({
+            id: `soft-blocker-${slot.order}`,
+            code: 'SOFT_DILIGENCE_BLOCKER',
+            severity: 'error',
+            slotOrder: slot.order,
+            groupId: slot.groupId,
+            title: `第 ${slot.order} 志愿软排雷触发「一票否决」：${ev.group.universityName}（${summary.blockerLabels.join('、')}）`,
+            detail: sd.notes
+              ? `家长核验备忘：${sd.notes}`
+              : `${ev.group.universityName} ${ev.group.groupCode} 在终选校软排雷中被标记了 ${summary.blockerCount} 项一票否决风险。`,
+            suggestion: '建议将该专业组从志愿表中移除，或复核后确认风险已解除再解除否决标记。',
+          });
+        } else if (summary.cautionCount > 0) {
+          issues.push({
+            id: `soft-caution-${slot.order}`,
+            code: 'SOFT_DILIGENCE_CAUTION',
+            severity: 'warning',
+            slotOrder: slot.order,
+            groupId: slot.groupId,
+            title: `第 ${slot.order} 志愿软排雷存在待核实存疑项：${ev.group.universityName}（${summary.cautionLabels.join('、')}）`,
+            detail: sd.notes
+              ? `家长核验备忘：${sd.notes}`
+              : `该组在校区住宿/转专业/分流/校风/舆情维度有 ${summary.cautionCount} 项标为「存疑」。`,
+            suggestion: '点击该槽位「软排雷尽调」一键复制 AI 尽调提示词联网核实，或致电招办确认后再定序。',
+          });
+        }
+      }
     }
   }
 

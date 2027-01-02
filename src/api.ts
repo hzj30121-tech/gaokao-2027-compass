@@ -15,6 +15,7 @@ import type {
   ProvinceCode,
   ProvinceRuleOverride,
   RankBandEntry,
+  SoftDueDiligenceRecord,
   SubjectRequirement,
 } from '@shared/types';
 import type { ProvinceRuleConfig } from '@shared/provinceRules';
@@ -34,6 +35,7 @@ export interface BootstrapPayload {
   candidates: CandidateProfile[];
   plans: PortfolioPlan[];
   brochureReports: Record<string, BrochureAuditReport>;
+  softDiligence: Record<string, SoftDueDiligenceRecord>;
   completedMilestones: string[];
   llmSettings: LlmSettings & { hasApiKey?: boolean };
 }
@@ -384,6 +386,14 @@ export const api = {
     URL.revokeObjectURL(url);
   },
 
+  saveSoftDiligence: (groupId: string, record: SoftDueDiligenceRecord) =>
+    runtimeStaticMode
+      ? browserLocalApi.saveSoftDiligence(groupId, record)
+      : requestJson<SoftDueDiligenceRecord>(`/api/soft-diligence/${encodeURIComponent(groupId)}`, {
+          method: 'PUT',
+          body: JSON.stringify(record),
+        }),
+
   exportPersonalBackupJson: async (): Promise<string> => {
     if (runtimeStaticMode) {
       return browserLocalApi.exportWorkspaceBackup();
@@ -391,13 +401,14 @@ export const api = {
     const payload = await requestJson<BootstrapPayload>('/api/bootstrap');
     return JSON.stringify(
       {
-        version: 10,
+        version: 11,
         dataNotice: payload.dataNotice,
         rankBands: payload.rankBands,
         majorGroups: payload.majorGroups,
         candidates: payload.candidates,
         plans: payload.plans,
         brochureReports: payload.brochureReports,
+        softDiligence: payload.softDiligence ?? {},
         completedMilestones: payload.completedMilestones,
         provinceRulesOverrides: payload.provinceRulesOverrides,
         policySources: payload.policySources,
