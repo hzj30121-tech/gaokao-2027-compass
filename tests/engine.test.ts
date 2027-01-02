@@ -16,6 +16,10 @@ import {
 import { analyzeGroupDiff } from '../shared/groupDiff';
 import { runPortfolioMonteCarlo } from '../shared/monteCarlo';
 import {
+  calibrateGroupsFromProvincialCutoffRows,
+  normalizeUniversityName,
+} from '../shared/officialCutoffCalibrator';
+import {
   extractNoticesFromHtml,
   parseSmartPolicyAnnouncement,
 } from '../shared/policyDiff';
@@ -478,7 +482,8 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
   it('湖南省 25/26 实录多专业组精确校准与全库零重影零误差核验', () => {
     const hnGroups = seed.majorGroups.filter((g) => g.province === 'HN');
     const realHnGroups = hnGroups.filter((g) => !g.isDemoData);
-    expect(realHnGroups.length).toBe(20);
+    // 已完成 7 校 20 组手工精校 + 134 校省考试院 2025/2026 官方投档表全量实录校准（共 141 校 154 组）
+    expect(realHnGroups.length).toBeGreaterThanOrEqual(154);
 
     // 1. 已被实录多组取代的旧演示组绝不得残留重影
     const allIds = new Set(seed.majorGroups.map((g) => g.id));
@@ -514,6 +519,26 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
       expect(h26.minRank).toBe(rank26);
     }
 
+    // 2.5 抽检省考试院全量表批量校准后的高校精确投档分（含高分不截断与异地分校别名映射）
+    const expectedBulk2526: Array<[string, number, number]> = [
+      ['北京大学', 690, 685],
+      ['清华大学', 692, 685],
+      ['哈尔滨工业大学（威海）', 648, 642],
+      ['山东大学（威海）', 622, 615],
+      ['东北大学秦皇岛分校', 620, 612],
+    ];
+    for (const [uniName, score26, score25] of expectedBulk2526) {
+      const grp = hnGroups.find((g) => g.universityName === uniName);
+      expect(grp, `缺失全量校准高校 ${uniName}`).toBeDefined();
+      expect(resolveGroupProvenance(grp!).level).toBe('official_exact');
+      expect(grp!.history.find((h) => h.year === 2026)?.minScore).toBe(score26);
+      expect(grp!.history.find((h) => h.year === 2025)?.minScore).toBe(score25);
+    }
+
+    // 非普通批院校（如艺术类/提前批）严禁强行编造覆盖，诚实保持预演血缘
+    const ccom = hnGroups.find((g) => g.universityName === '中央音乐学院');
+    expect(ccom && resolveGroupProvenance(ccom).level).toBe('demo_seed');
+
     // 3. 全库零同省同校重名 groupCode，且四张一分一段表严格逐分单调递增
     const seenUniGroup = new Set<string>();
     for (const g of seed.majorGroups) {
@@ -522,8 +547,14 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
       seenUniGroup.add(key);
       for (const h of g.history) {
         const yr = h.year === 2025 || h.year === 2026 ? h.year : 2026;
-        const expectedScore = Math.round(rankToScore(h.minRank, g.province, seed.rankBands, yr));
-        expect(Math.abs(h.minScore - expectedScore)).toBeLessThanOrEqual(1);
+        if (h.minScore > 685) {
+          // 超高分/屏蔽段（如清北交 690~695 分）保留官方精确投档分，不虚构高于 685 的一分一段人数
+          expect(h.minScore).toBeLessThanOrEqual(750);
+          expect(h.minRank).toBeLessThanOrEqual(290);
+        } else {
+          const expectedScore = Math.round(rankToScore(h.minRank, g.province, seed.rankBands, yr));
+          expect(Math.abs(h.minScore - expectedScore)).toBeLessThanOrEqual(1);
+        }
       }
     }
     for (const prov of ['SN', 'HN'] as const) {
@@ -1307,5 +1338,88 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     // 3. 验证 JSON 个人备份完整保留软排雷尽调记录
     const backup = browserLocalApi.exportWorkspaceBackup();
     expect(backup).toContain('家庭一票否决');
+  });
+
+  it('省考试院官方投档线原表一键校准：多行标题跳过、分校别称归一化与陕西双年导入升级 official_exact', async () => {
+    // 1. 验证 xlsxCodec 能跳过省考试院原表顶部多行合并标题+说明（Row 0 标题 + Row 1 长说明 + Row 2 真表头）
+    const officialStyleBuf = buildXlsxUint8Array(
+      '投档线',
+      ['某省2026年普通高校招生本科批（普通类）第一次投档分数线'],
+      [
+        ['说明：本表含历史类与物理类投档线，投档最低分按同分排序规则生成。'],
+        ['科类', '院校名称', '专业组编号', '专业组名称', '投档线', '语数之和', '外语'],
+        ['历史', '武汉大学', '101', '第101组', '640', '240', '135'],
+        ['物理', '武汉大学', '103', '第103组', '655', '245', '138'],
+        ['物理', '山东大学威海分校', '101', '第101组', '620', '225', '130'],
+      ],
+    );
+    const parsedXlsx = await parseXlsxToRecords(officialStyleBuf, 0);
+    expect(parsedXlsx.skippedTitleRow).toContain('第一次投档分数线');
+    expect(parsedXlsx.rows.length).toBe(3);
+    expect(parsedXlsx.rows[1]['院校名称']).toBe('武汉大学');
+
+    // 2. 验证异地校区官方别称归一化
+    expect(normalizeUniversityName('山东大学威海分校')).toBe('山东大学(威海)');
+    expect(normalizeUniversityName('东北大学秦皇岛分校')).toBe('东北大学(秦皇岛分校)');
+    expect(normalizeUniversityName('华北电力大学')).toBe('华北电力大学(北京)');
+
+    // 3. 验证单表/双表一键校准陕西 demo_seed 院校：单年升 proxy_equated，双年(25+26)升 official_exact
+    await browserLocalApi.resetDemo();
+    const tsv2026 = [
+      '科类\t院校名称\t专业组名称\t投档线',
+      '历史\t武汉大学\t第101组\t630',
+      '物理\t武汉大学\t第103组\t654',
+      '物理\t山东大学威海分校\t第101组\t618',
+    ].join('\n');
+    const rep26 = await browserLocalApi.importOfficialCutoffs(tsv2026, 'SN', 2026, '陕西2026测试表');
+    expect(rep26.physicsRowsParsed).toBe(2);
+    expect(rep26.matchedGroupsCount).toBeGreaterThanOrEqual(2);
+
+    const after26 = await browserLocalApi.bootstrap();
+    const snWhuAfter26 = after26.majorGroups.find(
+      (g) => g.province === 'SN' && g.universityName === '武汉大学',
+    )!;
+    expect(snWhuAfter26.history.find((h) => h.year === 2026)?.minScore).toBe(654);
+    expect(resolveGroupProvenance(snWhuAfter26).level).toBe('proxy_equated');
+
+    const tsv2025 = [
+      '科类\t院校名称\t专业组名称\t投档线',
+      '物理\t武汉大学\t第103组\t649',
+      '物理\t山东大学威海分校\t第101组\t612',
+    ].join('\n');
+    const rep25 = await browserLocalApi.importOfficialCutoffs(tsv2025, 'SN', 2025, '陕西2025测试表');
+    expect(rep25.upgradedToOfficialCount).toBeGreaterThanOrEqual(2);
+
+    const after25 = await browserLocalApi.bootstrap();
+    const snWhuAfter25 = after25.majorGroups.find(
+      (g) => g.province === 'SN' && g.universityName === '武汉大学',
+    )!;
+    const snSduWhAfter25 = after25.majorGroups.find(
+      (g) => g.province === 'SN' && g.universityName === '山东大学（威海）',
+    )!;
+    expect(resolveGroupProvenance(snWhuAfter25).level).toBe('official_exact');
+    expect(resolveGroupProvenance(snSduWhAfter25).level).toBe('official_exact');
+    expect(snSduWhAfter25.history.find((h) => h.year === 2026)?.minScore).toBe(618);
+    expect(snSduWhAfter25.history.find((h) => h.year === 2025)?.minScore).toBe(612);
+
+    // 4. 直接调用纯函数验证全量校准不污染异省数据
+    const fresh = createInitialSeedState();
+    const { updatedGroups } = calibrateGroupsFromProvincialCutoffRows(
+      fresh.majorGroups,
+      parsedXlsx.rows,
+      fresh.rankBands,
+      { province: 'SN', year: 2026 },
+    );
+    const hnWhuBefore = fresh.majorGroups.find(
+      (g) => g.province === 'HN' && g.universityName === '武汉大学',
+    )!;
+    const hnWhuAfter = updatedGroups.find(
+      (g) => g.province === 'HN' && g.universityName === '武汉大学',
+    )!;
+    expect(hnWhuAfter.history).toEqual(hnWhuBefore.history);
+
+    // 5. 校验湖南样本外回测样本量已从 20 组扩充至 150+ 组双年官方实录
+    const hnBt = runBacktest2025To2026(fresh.majorGroups, 'HN');
+    expect(hnBt.sampleCount).toBeGreaterThanOrEqual(150);
   });
 });

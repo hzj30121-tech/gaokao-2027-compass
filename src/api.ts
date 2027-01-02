@@ -18,6 +18,7 @@ import type {
   SoftDueDiligenceRecord,
   SubjectRequirement,
 } from '@shared/types';
+import type { ProvincialCutoffCalibrationReport } from '@shared/officialCutoffCalibrator';
 import type { ProvinceRuleConfig } from '@shared/provinceRules';
 import { buildChineseExcelTemplate } from '../server/csvImporter';
 import { browserLocalApi, getCsvTemplateContent } from './localEngine';
@@ -198,6 +199,19 @@ export const api = {
       : requestJson<ImportValidationResult<MajorGroup>>('/api/import/major-details', {
           method: 'POST',
           body: JSON.stringify({ csvText, mode }),
+        }),
+
+  importOfficialCutoffs: (
+    csvText: string,
+    province: ProvinceCode,
+    year: 2025 | 2026 | 2027,
+    sourceLabel?: string,
+  ) =>
+    runtimeStaticMode
+      ? browserLocalApi.importOfficialCutoffs(csvText, province, year, sourceLabel)
+      : requestJson<ProvincialCutoffCalibrationReport>('/api/import/official-cutoffs', {
+          method: 'POST',
+          body: JSON.stringify({ csvText, province, year, sourceLabel }),
         }),
 
   quickAddMajorGroup: (body: {

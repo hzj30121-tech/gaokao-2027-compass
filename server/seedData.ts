@@ -1,8 +1,10 @@
+import { normalizeUniversityName } from '../shared/officialCutoffCalibrator';
 import { evaluateMajorGroup } from '../shared/purityAndFilter';
 import { generateEliteStrategySlots } from '../shared/rankBandStrategy';
 import { rankToScore, scoreToRank } from '../shared/rankConverter';
 import type {
   CandidateProfile,
+  DataProvenance,
   EliteStrategyPreset,
   MajorGroup,
   PortfolioPlan,
@@ -10,6 +12,7 @@ import type {
   RankBandEntry,
   WorkspaceState,
 } from '../shared/types';
+import { HUNAN_OFFICIAL_25_26 } from './hunanOfficial2526';
 import { buildDefaultPolicySources } from './policyWatcher';
 import { buildBranchCampusMajorGroups } from './seedBranchCampuses';
 import { buildMissingDoubleFirstClassGroups } from './seedDoubleFirstClassCatalog';
@@ -203,9 +206,6 @@ function calibrateGroupsWithDualYearTables(
 
     const calibratedHistory = group.history.map((h) => {
       const tableYear = h.year === 2025 || h.year === 2026 ? h.year : 2026;
-      const syncedScore = Math.round(
-        rankToScore(h.minRank, group.province, rankBands, tableYear),
-      );
       const snapshotProvenance =
         h.provenance ??
         (isDemo
@@ -213,6 +213,11 @@ function calibrateGroupsWithDualYearTables(
           : isSnPartialProxy && h.year === 2026
             ? 'proxy_equated'
             : 'official_exact');
+      // 若该年份已由考试院官方投档原表写入精确分数，则保留原表精确分数（避免 >685 分被一分一段顶锚截断）
+      const syncedScore =
+        h.provenance === 'official_exact' && h.minScore > 0
+          ? h.minScore
+          : Math.round(rankToScore(h.minRank, group.province, rankBands, tableYear));
       const snapshotNote =
         h.sourceNote ??
         (snapshotProvenance === 'demo_seed'
@@ -1742,8 +1747,96 @@ export function createInitialSeedState(): WorkspaceState {
     ...shaanxiRealGroups,
     ...hunanRealGroups,
   ];
+  const applyHunanOfficial2526 = (groups: MajorGroup[]): MajorGroup[] =>
+    groups.map((g) => {
+      if (g.province !== 'HN' || g.isDemoData === false) return g;
+      const uniKey = normalizeUniversityName(g.universityName);
+      const rec = HUNAN_OFFICIAL_25_26[uniKey];
+      if (!rec) return g;
+
+      const list26 =
+        g.batchType === '中外合作'
+          ? (rec.coop2026 ?? [])
+          : g.batchType === '本科普通批'
+            ? rec.groups2026
+            : [];
+      const list25 =
+        g.batchType === '中外合作'
+          ? (rec.coop2025 ?? [])
+          : g.batchType === '本科普通批'
+            ? rec.groups2025
+            : [];
+
+      if (list26.length === 0 && list25.length === 0) return g;
+
+      const pickRep = <T extends { code: string; score: number }>(arr: T[]): T | null => {
+        if (arr.length === 0) return null;
+        const idx = arr.length <= 2 ? 0 : Math.floor((arr.length - 1) / 2);
+        return arr[idx];
+      };
+
+      const rep26 = pickRep(list26);
+      const rep25 =
+        (rep26 ? list25.find((x) => x.code === rep26.code) : undefined) ?? pickRep(list25);
+
+      const rank26 = rep26
+        ? scoreToRank(rep26.score, 'HN', rankBands, 2026)
+        : rep25
+          ? scoreToRank(rep25.score, 'HN', rankBands, 2025)
+          : g.history.find((h) => h.year === 2026)?.minRank ?? 10000;
+      const rank25 = rep25
+        ? scoreToRank(rep25.score, 'HN', rankBands, 2025)
+        : rank26;
+
+      const nextHistory = g.history.map((h) => {
+        if (h.year === 2026) {
+          return {
+            ...h,
+            minScore: rep26 ? rep26.score : Math.round(rankToScore(rank26, 'HN', rankBands, 2026)),
+            minRank: rank26,
+            provenance: (rep26 ? 'official_exact' : 'proxy_equated') as DataProvenance,
+            sourceNote: rep26
+              ? `湖南省教育考试院 2026 本科批第一次投档原表 · ${rep26.name} ${rep26.score}分`
+              : '2026 湖南普通批未检索到同口径组，暂以 2025 实录等位参考',
+          };
+        }
+        if (h.year === 2025) {
+          return {
+            ...h,
+            minScore: rep25 ? rep25.score : Math.round(rankToScore(rank25, 'HN', rankBands, 2025)),
+            minRank: rank25,
+            provenance: (rep25 ? 'official_exact' : 'proxy_equated') as DataProvenance,
+            sourceNote: rep25
+              ? `湖南省教育考试院 2025 本科批第一次投档原表 · ${rep25.name} ${rep25.score}分`
+              : '2025 湖南普通批未检索到同口径组，暂以 2026 实录等位参考',
+          };
+        }
+        return h;
+      });
+
+      const bothOfficial = Boolean(rep26 && rep25);
+      const spec26 = list26.slice(0, 5).map((x) => `${x.code}:${x.score}分`).join(' / ');
+      const spec25 = list25.slice(0, 5).map((x) => `${x.code}:${x.score}分`).join(' / ');
+      const remarks = [rep26?.remark, rep25?.remark].filter(Boolean).join('；');
+
+      return {
+        ...g,
+        history: nextHistory,
+        isDemoData: false,
+        dataProvenance: (bothOfficial ? 'official_exact' : 'proxy_equated') as DataProvenance,
+        dataVerifiedAt: '2027-01-02',
+        dataSourceNote: `湖南省教育考试院 2025/2026 投档原表校准（26普通组：${spec26 || '无'}；25普通组：${spec25 || '无'}${remarks ? `；官方备注：${remarks}` : ''}）`,
+        brochureText:
+          g.brochureText ||
+          `${g.universityName} 2025/2026 湖南省教育考试院本科批第一次投档实录：2026 物理普通组 ${spec26 || '无记录'}；2025 物理普通组 ${spec25 || '无记录'}。${remarks ? `考试院官方备注：${remarks}。` : ''}`,
+      };
+    });
+
   const majorGroups = calibrateGroupsWithDualYearTables(
-    [...rawBaseGroups, ...buildMissingDoubleFirstClassGroups(rawBaseGroups)],
+    applyHunanOfficial2526([
+      ...rawBaseGroups,
+      ...buildMissingDoubleFirstClassGroups(rawBaseGroups),
+    ]),
     rankBands,
   );
 
@@ -1854,10 +1947,14 @@ export function createInitialSeedState(): WorkspaceState {
 
   const env = typeof process !== 'undefined' && process.env ? process.env : {};
 
+  const snCalibrated = majorGroups.filter((g) => g.province === 'SN' && !g.isDemoData);
+  const snCalibratedUnis = new Set(snCalibrated.map((g) => g.universityName)).size;
+  const hnCalibrated = majorGroups.filter((g) => g.province === 'HN' && !g.isDemoData);
+  const hnCalibratedUnis = new Set(hnCalibrated.map((g) => g.universityName)).size;
+
   return {
-    version: 11,
-    dataNotice:
-      '已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】及【6大高性价比名校异地校区】，并完成【陕西 8 校 28 组 + 湖南 7 校 20 组】25/26 实录投档校准（其余院校为双一流全名录预演参考线，已逐组显式标注）。',
+    version: 12,
+    dataNotice: `已完整收录教育部【全部 39 所 985 + 全部 116 所 211 + 全部 147 所第二轮双一流高校】及【6大高性价比名校异地校区】，已完成【湖南 ${hnCalibratedUnis} 校 ${hnCalibrated.length} 组（省考试院 2025/2026 本科批官方投档表全量实录校准）+ 陕西 ${snCalibratedUnis} 校 ${snCalibrated.length} 组】投档校准；其余院校逐组标注血缘，支持在数据中心直拖省考试院原表 .xlsx 一键校准全库。`,
     rankBands,
     majorGroups,
     candidates,

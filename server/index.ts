@@ -7,6 +7,7 @@ import {
   validateMajorGroupRows,
   validateRankBandRows,
 } from '../shared/dataValidator';
+import { calibrateGroupsFromProvincialCutoffRows } from '../shared/officialCutoffCalibrator';
 import {
   CLOUD_POLICY_FEED_RAW_URL,
   parsePolicyFeedJson,
@@ -56,7 +57,7 @@ const store = new LocalWorkspaceStore();
 const PORT = Number(process.env.PORT || 3080);
 
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '12mb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'gaokao-2027-compass', time: new Date().toISOString() });
@@ -541,6 +542,45 @@ app.post('/api/import/major-details', (req, res) => {
     draft.dataNotice = `已于 ${new Date().toLocaleDateString('zh-CN')} 成功导入 ${validation.acceptedRows.length} 个院校专业组的逐专业 25/26 历史实录明细（共 ${validation.totalRows} 条专业记录）。`;
   });
   res.json(validation);
+});
+
+app.post('/api/import/official-cutoffs', (req, res) => {
+  const { csvText, province, year, sourceLabel } = req.body as {
+    csvText: string;
+    province?: ProvinceCode;
+    year?: 2025 | 2026 | 2027;
+    sourceLabel?: string;
+  };
+  const targetProvince: ProvinceCode = province === 'HN' ? 'HN' : 'SN';
+  const targetYear: 2025 | 2026 | 2027 = year === 2025 || year === 2027 ? year : 2026;
+  const rows = parseDelimitedTable(csvText || '');
+  const state = store.getState();
+  const { updatedGroups, report } = calibrateGroupsFromProvincialCutoffRows(
+    state.majorGroups,
+    rows,
+    state.rankBands,
+    { province: targetProvince, year: targetYear, sourceLabel },
+  );
+  if (report.physicsRowsParsed === 0) {
+    res.status(400).json({
+      error:
+        '未识别到有效的物理类投档记录。请确认表格包含「院校名称」与「投档线/投档最低分/最低分」列（支持直拖省考试院原表 .xlsx/.csv）。',
+      report,
+    });
+    return;
+  }
+  if (report.matchedGroupsCount === 0) {
+    res.status(400).json({
+      error: `已解析 ${report.physicsRowsParsed} 条物理类记录，但未能匹配到工作站内${targetProvince === 'HN' ? '湖南' : '陕西'}院校专业组，请检查目标省份是否选对。`,
+      report,
+    });
+    return;
+  }
+  store.updateState((draft) => {
+    draft.majorGroups = updatedGroups;
+    draft.dataNotice = `已于 ${new Date().toLocaleDateString('zh-CN')} 使用${targetProvince === 'HN' ? '湖南' : '陕西'} ${targetYear} 官方投档线原表一键校准 ${report.matchedGroupsCount} 个院校专业组（其中新升级为双年官方实录 ${report.upgradedToOfficialCount} 组）。`;
+  });
+  res.json(report);
 });
 
 app.post('/api/major-groups/quick-add', (req, res) => {

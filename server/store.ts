@@ -23,7 +23,7 @@ export class LocalWorkspaceStore {
         const parsed = JSON.parse(raw) as WorkspaceState;
         if (
           parsed &&
-          parsed.version >= 11 &&
+          parsed.version >= 12 &&
           Array.isArray(parsed.majorGroups) &&
           Array.isArray(parsed.candidates)
         ) {
@@ -37,7 +37,7 @@ export class LocalWorkspaceStore {
           if (!Array.isArray(parsed.pendingUpdates)) {
             parsed.pendingUpdates = [];
           }
-          parsed.version = Math.max(parsed.version, 9);
+          parsed.version = Math.max(parsed.version, 12);
           return parsed;
         }
       }

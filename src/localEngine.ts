@@ -5,6 +5,10 @@ import {
 } from '@shared/dataValidator';
 import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
 import {
+  calibrateGroupsFromProvincialCutoffRows,
+  type ProvincialCutoffCalibrationReport,
+} from '@shared/officialCutoffCalibrator';
+import {
   CLOUD_POLICY_FEED_RAW_URL,
   LOCAL_STATIC_POLICY_FEED_URL,
   parsePolicyFeedJson,
@@ -57,7 +61,7 @@ import {
 import { createInitialSeedState } from '../server/seedData';
 import type { BootstrapPayload } from './api';
 
-const STORAGE_KEY = 'gaokao-2027-compass-browser-state-v11';
+const STORAGE_KEY = 'gaokao-2027-compass-browser-state-v12';
 
 class BrowserWorkspaceStore {
   private memState: WorkspaceState | null = null;
@@ -71,7 +75,7 @@ class BrowserWorkspaceStore {
           const parsed = JSON.parse(raw) as WorkspaceState;
           if (
             parsed &&
-            parsed.version >= 11 &&
+            parsed.version >= 12 &&
             Array.isArray(parsed.majorGroups) &&
             Array.isArray(parsed.candidates)
           ) {
@@ -543,6 +547,42 @@ export const browserLocalApi = {
     return validation;
   },
 
+  async importOfficialCutoffs(
+    csvText: string,
+    province: ProvinceCode,
+    year: 2025 | 2026 | 2027,
+    sourceLabel?: string,
+  ): Promise<ProvincialCutoffCalibrationReport> {
+    const targetProvince: ProvinceCode = province === 'HN' ? 'HN' : 'SN';
+    const targetYear: 2025 | 2026 | 2027 = year === 2025 || year === 2027 ? year : 2026;
+    const rows = parseDelimitedTable(csvText || '');
+    const state = browserStore.getState();
+    const { updatedGroups, report } = calibrateGroupsFromProvincialCutoffRows(
+      state.majorGroups,
+      rows,
+      state.rankBands,
+      { province: targetProvince, year: targetYear, sourceLabel },
+    );
+    if (report.physicsRowsParsed === 0) {
+      throw {
+        error:
+          '未识别到有效的物理类投档记录。请确认表格包含「院校名称」与「投档线/投档最低分/最低分」列（支持直拖省考试院原表 .xlsx/.csv）。',
+        report,
+      };
+    }
+    if (report.matchedGroupsCount === 0) {
+      throw {
+        error: `已解析 ${report.physicsRowsParsed} 条物理类记录，但未能匹配到工作站内${targetProvince === 'HN' ? '湖南' : '陕西'}院校专业组，请检查目标省份是否选对。`,
+        report,
+      };
+    }
+    browserStore.update((draft) => {
+      draft.majorGroups = updatedGroups;
+      draft.dataNotice = `已在本机浏览器使用${targetProvince === 'HN' ? '湖南' : '陕西'} ${targetYear} 官方投档线原表一键校准 ${report.matchedGroupsCount} 个院校专业组（新升级双年官方实录 ${report.upgradedToOfficialCount} 组）。`;
+    });
+    return report;
+  },
+
   async quickAddMajorGroup(body: {
     province: ProvinceCode;
     batchType?: string;
@@ -905,7 +945,7 @@ export const browserLocalApi = {
     ) {
       throw { error: '备份文件缺少必要的考生/志愿/专业组结构，已拒绝导入' };
     }
-    parsed.version = Math.max(10, Number(parsed.version) || 10);
+    parsed.version = Math.max(12, Number(parsed.version) || 12);
     if (!parsed.provinceRulesOverrides) parsed.provinceRulesOverrides = {};
     parsed.policySources = ensureDefaultPolicySources(parsed.policySources);
     if (!Array.isArray(parsed.pendingUpdates)) parsed.pendingUpdates = [];
