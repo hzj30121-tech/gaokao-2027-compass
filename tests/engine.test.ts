@@ -43,14 +43,23 @@ import {
   getConceptById,
 } from '../shared/timeline2027';
 import {
+  auditPlanProvenance,
+  resolveGroupProvenance,
+} from '../shared/dataProvenance';
+import {
   listUniversitiesInProvince,
   queryUniversityProfiles,
 } from '../shared/universityLookup';
+import { buildXlsxUint8Array, parseXlsxToRecords } from '../shared/xlsxCodec';
 import {
   runDeterministicBrochureAudit,
   verifyQuoteInSource,
 } from '../server/brochureDueDiligence';
-import { parseDelimitedTable } from '../server/csvImporter';
+import {
+  buildChineseExcelTemplate,
+  parseDelimitedTable,
+  recordsToTsv,
+} from '../server/csvImporter';
 import {
   approvePendingUpdate,
   probePolicySource,
@@ -1057,5 +1066,151 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     const rolled = rollbackPendingUpdate(state, stagedSmart.update.id);
     expect(rolled.ok).toBe(true);
     expect(resolveProvinceRules(state.provinceRulesOverrides).HN.maxParallelGroups).toBe(45);
+  });
+
+  it('P0 数据血缘分层与终版 Linter 门禁：精确区分官方实录、等位估算与内置预演参考', () => {
+    const state = createInitialSeedState();
+    const snCand = state.candidates.find((c) => c.province === 'SN')!;
+    const snGroups = state.majorGroups.filter((g) => g.province === 'SN');
+    const evalMap = new Map(snGroups.map((g) => [g.id, evaluateMajorGroup(g, snCand)]));
+
+    // 1. 陕西双年官方精确锚定组（西交101 / 西电101）-> official_exact
+    const xjtu101 = snGroups.find((g) => g.id === 'SN-10698-101')!;
+    expect(resolveGroupProvenance(xjtu101).level).toBe('official_exact');
+    expect(resolveGroupProvenance(xjtu101).isOfficialExact).toBe(true);
+
+    // 2. 陕西 2025 实录 + 2026 等位校准组（西交103）-> proxy_equated（绝不冒充 official_exact）
+    const xjtu103 = snGroups.find((g) => g.id === 'SN-10698-103')!;
+    const xjtu103Prov = resolveGroupProvenance(xjtu103);
+    expect(xjtu103Prov.level).toBe('proxy_equated');
+    expect(xjtu103Prov.officialYears).toContain(2025);
+    expect(xjtu103Prov.proxyYears).toContain(2026);
+
+    // 3. 系统内置双一流预演参考组 -> demo_seed
+    const demoGrp = snGroups.find((g) => g.isDemoData !== false)!;
+    expect(resolveGroupProvenance(demoGrp).level).toBe('demo_seed');
+
+    // 4. Linter 终版门禁：含 demo_seed 触发 error，含 proxy_equated 触发 warning，全官方实录则零血缘告警
+    const mixedSlots = [
+      { order: 1, groupId: xjtu101.id, majorOrder: [xjtu101.majors[0].majorCode], obeyAdjustment: true },
+      { order: 2, groupId: xjtu103.id, majorOrder: [xjtu103.majors[0].majorCode], obeyAdjustment: true },
+      { order: 3, groupId: demoGrp.id, majorOrder: [demoGrp.majors[0].majorCode], obeyAdjustment: true },
+    ];
+    const mixedAudit = auditPlanProvenance(mixedSlots, evalMap);
+    expect(mixedAudit.officialExactCount).toBe(1);
+    expect(mixedAudit.proxyEquatedCount).toBe(1);
+    expect(mixedAudit.demoSeedCount).toBe(1);
+    expect(mixedAudit.readyForFinalSubmit).toBe(false);
+
+    const mixedSim = runPortfolioMonteCarlo(mixedSlots, evalMap, snCand, 500);
+    const mixedIssues = lintPortfolio(mixedSlots, evalMap, snCand, mixedSim);
+    expect(mixedIssues.some((i) => i.code === 'UNVERIFIED_DEMO_DATA_IN_PLAN' && i.severity === 'error')).toBe(true);
+    expect(mixedIssues.some((i) => i.code === 'PROXY_EQUATED_DATA_IN_PLAN' && i.severity === 'warning')).toBe(true);
+
+    // 全官方实录方案 -> readyForFinalSubmit = true，无血缘拦截
+    const xd101 = snGroups.find((g) => g.id === 'SN-10701-101')!;
+    const cleanSlots = [
+      { order: 1, groupId: xjtu101.id, majorOrder: [xjtu101.majors[0].majorCode], obeyAdjustment: true },
+      { order: 2, groupId: xd101.id, majorOrder: [xd101.majors[0].majorCode], obeyAdjustment: true },
+    ];
+    expect(auditPlanProvenance(cleanSlots, evalMap).readyForFinalSubmit).toBe(true);
+    const cleanIssues = lintPortfolio(
+      cleanSlots,
+      evalMap,
+      snCand,
+      runPortfolioMonteCarlo(cleanSlots, evalMap, snCand, 500),
+    );
+    expect(cleanIssues.some((i) => i.code === 'UNVERIFIED_DEMO_DATA_IN_PLAN')).toBe(false);
+    expect(cleanIssues.some((i) => i.code === 'PROXY_EQUATED_DATA_IN_PLAN')).toBe(false);
+  });
+
+  it('P0 零依赖 Excel (.xlsx) 编解码：中文模板往返解析、跳过首行合并标题与旧 .xls 报错提示', async () => {
+    // 1. 三类中文 .xlsx 模板往返解析 + TSV 序列化 + 强 Schema 校验闭环
+    const detailTpl = buildChineseExcelTemplate('major-detail');
+    const detailParsed = await parseXlsxToRecords(detailTpl.bytes);
+    expect(detailParsed.rows.length).toBe(3);
+    const detailRes = validateMajorDetailRows(parseDelimitedTable(recordsToTsv(detailParsed.rows)));
+    expect(detailRes.valid).toBe(true);
+    expect(detailRes.acceptedRows.length).toBe(2);
+    expect(detailRes.acceptedRows[0].dataProvenance).toBe('official_exact');
+    expect(detailRes.mappedHeaders?.['院校名称']).toBe('universityName');
+
+    const groupTpl = buildChineseExcelTemplate('major-group');
+    const groupParsed = await parseXlsxToRecords(groupTpl.bytes);
+    const groupRes = validateMajorGroupRows(groupParsed.rows);
+    expect(groupRes.valid).toBe(true);
+    expect(groupRes.acceptedRows.length).toBe(2);
+    expect(groupRes.acceptedRows[0].dataProvenance).toBe('official_exact');
+
+    const rankTpl = buildChineseExcelTemplate('rank-band');
+    const rankParsed = await parseXlsxToRecords(rankTpl.bytes);
+    const rankRes = validateRankBandRows(rankParsed.rows);
+    expect(rankRes.valid).toBe(true);
+    expect(rankRes.acceptedRows.every((r) => r.provenance === 'official_exact')).toBe(true);
+
+    // 2. 自动跳过中文 Excel 常见的第 1 行合并大标题
+    const titledBytes = buildXlsxUint8Array(
+      '2026陕西实录',
+      ['2026年陕西省物理类投档明细表'],
+      [
+        ['省份', '院校名称', '专业组代号', '选科要求', '专业名称', '2026最低分', '2026最低位次'],
+        ['陕西省', '西安电子科技大学', '102组', '物+化', '通信工程', '630分', '6,350名'],
+      ],
+    );
+    const titledParsed = await parseXlsxToRecords(titledBytes);
+    expect(titledParsed.skippedTitleRow).toBe('2026年陕西省物理类投档明细表');
+    const titledRes = validateMajorDetailRows(titledParsed.rows);
+    expect(titledRes.valid).toBe(true);
+    expect(titledRes.acceptedRows[0].province).toBe('SN');
+    expect(titledRes.acceptedRows[0].subjectReq).toBe('物理+化学');
+
+    // 3. 旧版 BIFF8 .xls 二进制格式给出清晰中文指引
+    const fakeOldXls = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    await expect(parseXlsxToRecords(fakeOldXls)).rejects.toThrow(/旧版 \.xls/);
+  });
+
+  it('P0 中文表头别名映射与脏格式自愈：去单位/省名选科归一化/分位填反互换与严格拒脏', () => {
+    // 1. 脏格式全自动清洗 + 分数/位次填反自动互换
+    const dirtyDetailCsv = [
+      '省份,高校名称,专业组,选科,具体专业,计划数,学费(元/年),2026最低分,2026最低位次,2025最低分,2025最低位次',
+      '陕西省,西北工业大学,101组,物理、化学,航空航天类,45人,"6,600元/年",3850,643,639分,"3,619名"',
+    ].join('\n');
+
+    const res = validateMajorDetailRows(parseDelimitedTable(dirtyDetailCsv));
+    expect(res.valid).toBe(true);
+    expect(res.acceptedRows.length).toBe(1);
+    const grp = res.acceptedRows[0];
+    expect(grp.province).toBe('SN');
+    expect(grp.subjectReq).toBe('物理+化学');
+    expect(grp.majors[0].tuition).toBe(6600);
+    expect(grp.majors[0].planCount).toBe(45);
+    // 2026 原表把分数(643)与位次(3850)填反 -> 自动互换纠正
+    expect(grp.majors[0].history2026Score).toBe(643);
+    expect(grp.majors[0].history2026Rank).toBe(3850);
+    expect(grp.majors[0].history2025Score).toBe(639);
+    expect(grp.majors[0].history2025Rank).toBe(3619);
+    expect(res.autoFixNotes?.some((n) => n.includes('疑似填反'))).toBe(true);
+
+    // 2. 一分一段表中文表头 + 分位填反自愈 + 单调性仍强拦截
+    const swappedRankCsv = [
+      '省份,年份,分数,本段人数,累计位次',
+      '湖南,2026年,3131,167人,650分',
+      '湖南省,2026,640分,255,"5,091名"',
+    ].join('\n');
+    const rankRes = validateRankBandRows(parseDelimitedTable(swappedRankCsv));
+    expect(rankRes.valid).toBe(true);
+    expect(rankRes.acceptedRows[0].score).toBe(650);
+    expect(rankRes.acceptedRows[0].cumulativeRank).toBe(3131);
+    expect(rankRes.autoFixNotes?.some((n) => n.includes('疑似填反'))).toBe(true);
+
+    // 3. 真正非法数据（非单调位次）依然坚决拒收
+    const brokenRankCsv = [
+      '省份,年份,分数,本段人数,累计位次',
+      '陕西,2026,650,120,5000',
+      '陕西,2026,640,180,4000',
+    ].join('\n');
+    const brokenRes = validateRankBandRows(parseDelimitedTable(brokenRankCsv));
+    expect(brokenRes.valid).toBe(false);
+    expect(brokenRes.issues.some((i) => i.message.includes('非单调'))).toBe(true);
   });
 });

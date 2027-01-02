@@ -158,31 +158,73 @@ function buildOfficialAnchoredRankTable(
         score: s,
         count: Math.max(10, nextRank - curRank),
         cumulativeRank: curRank,
+        provenance: s === sHigh ? 'official_exact' : 'proxy_equated',
       });
     }
   }
   const [lastS, lastR] = anchors[anchors.length - 1];
-  rows.push({ province, year, score: lastS, count: 1600, cumulativeRank: lastR });
+  rows.push({
+    province,
+    year,
+    score: lastS,
+    count: 1600,
+    cumulativeRank: lastR,
+    provenance: 'official_exact',
+  });
   return rows;
 }
 
+/** 陕西 2026+2025 双年官方公布实录锚定组 ID（其余陕西实录组为 2025 实录 + 2026 等位校准） */
+const SHAANXI_DUAL_YEAR_OFFICIAL_EXACT_IDS = new Set([
+  'SN-10698-101', // 西交 101
+  'SN-10699-101', // 西工大 101
+  'SN-10701-101', // 西电 101
+  'SN-10701-102', // 西电 102
+  'SN-10701-103', // 西电 103
+  'SN-10701-104', // 西电 104
+  'SN-10054-101', // 华电北京 101
+  'SN-10054-102', // 华电北京 102
+]);
+
 /**
  * 将每一所高校专业组的 2025/2026 历史分数线与组内每一个具体专业的 2025/2026 历史录取分/位次，
- * 严格对齐到 2025 & 2026 双年官方锚点一分一段表，确保分数与位次 100% 数学自洽。
+ * 严格对齐到 2025 & 2026 双年官方锚点一分一段表，并精确标注每条记录的数据血缘（official_exact / proxy_equated / demo_seed）。
  */
 function calibrateGroupsWithDualYearTables(
   groups: MajorGroup[],
   rankBands: RankBandEntry[],
 ): MajorGroup[] {
   return groups.map((group) => {
+    const isDemo = group.isDemoData !== false;
+    const isSnPartialProxy =
+      !isDemo &&
+      group.province === 'SN' &&
+      !SHAANXI_DUAL_YEAR_OFFICIAL_EXACT_IDS.has(group.id);
+
     const calibratedHistory = group.history.map((h) => {
       const tableYear = h.year === 2025 || h.year === 2026 ? h.year : 2026;
       const syncedScore = Math.round(
         rankToScore(h.minRank, group.province, rankBands, tableYear),
       );
+      const snapshotProvenance =
+        h.provenance ??
+        (isDemo
+          ? 'demo_seed'
+          : isSnPartialProxy && h.year === 2026
+            ? 'proxy_equated'
+            : 'official_exact');
+      const snapshotNote =
+        h.sourceNote ??
+        (snapshotProvenance === 'demo_seed'
+          ? '内置双一流预演参考线'
+          : snapshotProvenance === 'proxy_equated'
+            ? '2026 经一分一段表等位校准（正式填报前请核对官方原表）'
+            : `${h.year} 省教育考试院/高校官方公布投档线`);
       return {
         ...h,
         minScore: syncedScore,
+        provenance: snapshotProvenance,
+        sourceNote: snapshotNote,
       };
     });
 
@@ -217,10 +259,23 @@ function calibrateGroupsWithDualYearTables(
       };
     });
 
+    const groupProvenance =
+      group.dataProvenance ??
+      (isDemo ? 'demo_seed' : isSnPartialProxy ? 'proxy_equated' : 'official_exact');
+    const groupSourceNote =
+      group.dataSourceNote ??
+      (groupProvenance === 'demo_seed'
+        ? '系统内置双一流预演参考数据（正式填报前务必导入官方实录替换）'
+        : groupProvenance === 'proxy_equated'
+          ? '2025 陕西官方实录 + 2026 一分一段等位校准（终版前请核对 2026 原表）'
+          : '2025/2026 省教育考试院及高校官方投档双年实录锚定');
+
     return {
       ...group,
       history: calibratedHistory,
       majors: calibratedMajors,
+      dataProvenance: groupProvenance,
+      dataSourceNote: groupSourceNote,
     };
   });
 }
