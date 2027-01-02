@@ -29,6 +29,7 @@ import type {
   PortfolioPlan,
   PortfolioSlot,
   ProvinceCode,
+  SoftDueDiligenceRecord,
   SubjectRequirement,
 } from '../shared/types';
 import { runBrochureDueDiligence } from './brochureDueDiligence';
@@ -76,6 +77,7 @@ app.get('/api/bootstrap', (_req, res) => {
     candidates: state.candidates,
     plans: state.plans,
     brochureReports: state.brochureReports,
+    softDiligence: state.softDiligence ?? {},
     completedMilestones: state.completedMilestones ?? [],
     llmSettings: {
       ...state.llmSettings,
@@ -83,6 +85,25 @@ app.get('/api/bootstrap', (_req, res) => {
       hasApiKey: Boolean(state.llmSettings.apiKey),
     },
   });
+});
+
+app.put('/api/soft-diligence/:groupId', (req, res) => {
+  const { groupId } = req.params;
+  const record = req.body as SoftDueDiligenceRecord;
+  if (!groupId || !record || !record.checks) {
+    res.status(400).json({ error: '软排雷尽调数据格式不完整' });
+    return;
+  }
+  const saved: SoftDueDiligenceRecord = {
+    ...record,
+    groupId,
+    updatedAt: new Date().toISOString().slice(0, 10),
+  };
+  store.updateState((draft) => {
+    if (!draft.softDiligence) draft.softDiligence = {};
+    draft.softDiligence[groupId] = saved;
+  });
+  res.json(saved);
 });
 
 app.put('/api/timeline/toggle', (req, res) => {
@@ -341,6 +362,7 @@ app.post('/api/simulate', (req, res) => {
     simulation,
     state.brochureReports,
     activeRule,
+    state.softDiligence,
   );
   res.json({ simulation, lintIssues });
 });

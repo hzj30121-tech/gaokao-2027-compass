@@ -1863,6 +1863,7 @@ export function createInitialSeedState(): WorkspaceState {
     candidates,
     plans,
     brochureReports: {},
+    softDiligence: {},
     completedMilestones: [],
     provinceRulesOverrides: {},
     policySources: buildDefaultPolicySources(),

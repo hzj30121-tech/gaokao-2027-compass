@@ -11,17 +11,28 @@ import {
   FileSpreadsheet,
   Sparkles,
   ShieldCheck,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import {
+  formatPortfolioSafetyBand,
+  formatRelativeConfidence,
+  runBacktest2025To2026,
+} from '@shared/backtest2026';
 import { auditPlanProvenance, resolveGroupProvenance } from '@shared/dataProvenance';
 import { lintPortfolio } from '@shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
+import { summarizeSoftDiligence } from '@shared/softDueDiligence';
 import { parseXlsxToRecords } from '@shared/xlsxCodec';
 import type {
   BrochureAuditReport,
   CandidateProfile,
   GroupEvaluation,
   ImportValidationIssue,
+  MajorGroup,
   PortfolioPlan,
+  SoftDueDiligenceRecord,
 } from '@shared/types';
 import { recordsToTsv } from '../../server/csvImporter';
 import { api, isStaticShareMode } from '../api';
@@ -29,16 +40,20 @@ import { api, isStaticShareMode } from '../api';
 interface DataImportCompareTabProps {
   candidate: CandidateProfile;
   plans: PortfolioPlan[];
+  majorGroups: MajorGroup[];
   evaluationMap: Map<string, GroupEvaluation>;
   brochureReports: Record<string, BrochureAuditReport>;
+  softDiligence: Record<string, SoftDueDiligenceRecord>;
   onDataChanged: () => void;
 }
 
 export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   candidate,
   plans,
+  majorGroups,
   evaluationMap,
   brochureReports,
+  softDiligence,
   onDataChanged,
 }) => {
   const [importKind, setImportKind] = useState<'major-details' | 'major-groups' | 'rank-bands'>(
@@ -53,6 +68,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   const [autoFixNotes, setAutoFixNotes] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [showBacktestTable, setShowBacktestTable] = useState(false);
 
   // 多 Sheet .xlsx 文件暂存状态（支持在界面点击切换工作表）
   const [xlsxBuffer, setXlsxBuffer] = useState<ArrayBuffer | null>(null);
@@ -61,12 +77,31 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [xlsxParseInfo, setXlsxParseInfo] = useState<string | null>(null);
 
-  // 并排对比当前考生的全部志愿方案（含细粒度数据血缘审计）
+  // 2025 -> 2026 严格样本外实录回测（仅采用 official_exact 双年实录组，杜绝数据泄漏）
+  const backtestSummary = useMemo(
+    () => runBacktest2025To2026(majorGroups, candidate.province),
+    [majorGroups, candidate.province],
+  );
+
+  // 并排对比当前考生的全部志愿方案（含细粒度数据血缘审计 + 相对把握度区间 + 软排雷联动）
   const comparisonRows = useMemo(() => {
     return plans.map((plan) => {
       const sim = runPortfolioMonteCarlo(plan.slots, evaluationMap, candidate, 2500);
-      const issues = lintPortfolio(plan.slots, evaluationMap, candidate, sim, brochureReports);
+      const issues = lintPortfolio(
+        plan.slots,
+        evaluationMap,
+        candidate,
+        sim,
+        brochureReports,
+        undefined,
+        softDiligence,
+      );
       const provenance = auditPlanProvenance(plan.slots, evaluationMap);
+      const safetyBand = formatPortfolioSafetyBand(
+        sim.overallAdmitProb,
+        sim.slipOutProb,
+        sim.overallPoisonRisk,
+      );
       const evals = plan.slots
         .map((s) => evaluationMap.get(s.groupId))
         .filter((e): e is GroupEvaluation => Boolean(e));
@@ -84,6 +119,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
       return {
         plan,
         sim,
+        safetyBand,
         provenance,
         errorCount: issues.filter((i) => i.severity === 'error').length,
         warnCount: issues.filter((i) => i.severity === 'warning').length,
@@ -91,7 +127,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
         avgPrestige,
       };
     });
-  }, [plans, evaluationMap, candidate, brochureReports]);
+  }, [plans, evaluationMap, candidate, brochureReports, softDiligence]);
 
   const loadXlsxSheet = async (buf: ArrayBuffer, fileName: string, sheetIdx: number) => {
     const parsed = await parseXlsxToRecords(buf, sheetIdx);
@@ -235,17 +271,27 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
       `- **方案名称**：${plan.name}`,
       `- **数据血缘汇总**：官方实录 ${provAudit.officialExactCount} 组 / 等位估算 ${provAudit.proxyEquatedCount} 组 / 预演参考 ${provAudit.demoSeedCount} 组`,
       '',
-      '| 志愿序号 | 高校名称 | 专业组 | 预测位次 | 档位 | 数据血缘 | 纯净度 | 服从调剂 | 组内专业排序 |',
-      '|---:|---|---|---:|---|---|---:|---|---|',
+      '| 志愿序号 | 高校名称 | 专业组 | 预测位次 | 相对把握度 | 档位 | 数据血缘 | 软排雷 | 纯净度 | 服从调剂 | 组内专业排序 |',
+      '|---:|---|---|---:|---|---|---|---|---:|---|---|',
     );
     for (const s of [...plan.slots].sort((a, b) => a.order - b.order)) {
       const ev = evaluationMap.get(s.groupId);
       if (!ev) continue;
       const prov = resolveGroupProvenance(ev.group);
+      const rel = formatRelativeConfidence(ev.standaloneAdmitProb, ev.diffReport.confidence);
+      const sdSum = summarizeSoftDiligence(softDiligence[s.groupId]);
+      const sdText =
+        sdSum.blockerCount > 0
+          ? `一票否决(${sdSum.blockerLabels.join('/')})`
+          : sdSum.cautionCount > 0
+            ? `存疑(${sdSum.cautionLabels.join('/')})`
+            : sdSum.checkedCount > 0
+              ? `通过 ${sdSum.passCount}/${sdSum.total}`
+              : '未核查';
       const mMap = new Map(ev.group.majors.map((m) => [m.majorCode, m.name]));
       const mNames = s.majorOrder.map((c, idx) => `${idx + 1}.${mMap.get(c) ?? c}`).join(' / ');
       lines.push(
-        `| ${s.order} | ${ev.group.universityName} | ${ev.group.groupCode} | ${ev.projectedMinRank} | ${ev.strategyTag} | ${prov.shortLabel} | ${ev.purityPct}% | ${s.obeyAdjustment ? '是' : '否(高危)'} | ${mNames} |`,
+        `| ${s.order} | ${ev.group.universityName} | ${ev.group.groupCode} | ${ev.projectedMinRank} | ${rel.bandLabel} ${rel.rangeText} | ${ev.strategyTag} | ${prov.shortLabel} | ${sdText} | ${ev.purityPct}% | ${s.obeyAdjustment ? '是' : '否(高危)'} | ${mNames} |`,
       );
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
@@ -273,7 +319,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Scale className="w-4 h-4 text-indigo-600" />
-            多套志愿方案并排对比（家庭决策共识表 · 含数据血缘终版门禁）
+            多套志愿方案并排对比（家庭决策共识表 · 相对把握度 + 血缘门禁）
           </h2>
           <button
             type="button"
@@ -291,9 +337,9 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                 <th className="py-2.5 px-3">方案名称</th>
                 <th className="py-2.5 px-3">志愿数</th>
-                <th className="py-2.5 px-3">安全录取率</th>
-                <th className="py-2.5 px-3">滑档/退档率</th>
-                <th className="py-2.5 px-3">调剂进坑 CVaR</th>
+                <th className="py-2.5 px-3">相对把握度区间</th>
+                <th className="py-2.5 px-3">滑档风险</th>
+                <th className="py-2.5 px-3">调剂进坑</th>
                 <th className="py-2.5 px-3">数据血缘（终版门禁）</th>
                 <th className="py-2.5 px-3">平均纯净度</th>
                 <th className="py-2.5 px-3">Linter 审计</th>
@@ -305,22 +351,36 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
                 <tr key={row.plan.id} className="hover:bg-slate-50/70">
                   <td className="py-2.5 px-3 font-semibold text-slate-900">{row.plan.name}</td>
                   <td className="py-2.5 px-3">{row.plan.slots.length} 组</td>
-                  <td className="py-2.5 px-3 font-bold text-emerald-700">
-                    {(row.sim.overallAdmitProb * 100).toFixed(1)}%
+                  <td
+                    className="py-2.5 px-3"
+                    title={`模拟参考点值 ${(row.sim.overallAdmitProb * 100).toFixed(1)}%`}
+                  >
+                    <div className="font-bold text-emerald-700">
+                      {row.safetyBand.admitLabel} · {row.safetyBand.admitRangeText}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      点值 {(row.sim.overallAdmitProb * 100).toFixed(1)}%
+                    </div>
                   </td>
                   <td
                     className={`py-2.5 px-3 font-bold ${
-                      row.sim.slipOutProb > 0.03 ? 'text-rose-600' : 'text-slate-700'
+                      row.safetyBand.slipTone === 'danger'
+                        ? 'text-rose-600'
+                        : row.safetyBand.slipTone === 'warn'
+                          ? 'text-amber-700'
+                          : 'text-slate-700'
                     }`}
                   >
-                    {(row.sim.slipOutProb * 100).toFixed(1)}%
+                    <div>
+                      {row.safetyBand.slipLabel} ({row.safetyBand.slipRangeText})
+                    </div>
                   </td>
                   <td
                     className={`py-2.5 px-3 font-semibold ${
-                      row.sim.overallPoisonRisk > 0.1 ? 'text-amber-700' : 'text-slate-700'
+                      row.safetyBand.poisonTone !== 'safe' ? 'text-amber-700' : 'text-slate-700'
                     }`}
                   >
-                    {(row.sim.overallPoisonRisk * 100).toFixed(1)}%
+                    {row.safetyBand.poisonLabel} (~{(row.sim.overallPoisonRisk * 100).toFixed(0)}%)
                   </td>
                   <td className="py-2.5 px-3">
                     {row.provenance.readyForFinalSubmit ? (
@@ -374,6 +434,144 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* 1.5. 2025 -> 2026 官方实录样本外历史回测校准面板 */}
+      <div className="bg-white rounded-xl border border-indigo-200/80 p-4 space-y-3 shadow-xs no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-indigo-600" />
+              2025→2026 官方实录样本外回测校准（{backtestSummary.provinceName} · 仅统计双年官方实录）
+            </h2>
+            <p className="text-xs text-slate-600">
+              严格遮蔽 2026 数据，仅用 2025 实录预测 2026 真实投档位次，用于检验蒙特卡洛不确定度系数是否偏紧或偏松（导入更多官方双年实录后自动重算）。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowBacktestTable((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+          >
+            {showBacktestTable ? (
+              <>
+                收起逐组回测明细 <ChevronUp className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                展开逐组回测明细（{backtestSummary.sampleCount} 组） <ChevronDown className="w-3.5 h-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[11px] text-slate-500">双年官方样本</div>
+            <div className="text-base font-extrabold text-slate-900">
+              {backtestSummary.sampleCount} 组
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[11px] text-slate-500">中位绝对误差</div>
+            <div className="text-base font-extrabold text-indigo-700">
+              {backtestSummary.medianAbsPctError.toFixed(1)}%
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[11px] text-slate-500">2026 整体漂移</div>
+            <div
+              className={`text-base font-extrabold ${
+                backtestSummary.meanSignedBiasPct < -3 ? 'text-amber-700' : 'text-slate-900'
+              }`}
+              title="负数表示 2026 实际位次比 2025 预测更靠前（热门理工收紧更难进）"
+            >
+              {backtestSummary.meanSignedBiasPct > 0 ? '+' : ''}
+              {backtestSummary.meanSignedBiasPct.toFixed(1)}%
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[11px] text-slate-500">±1σ / ±2σ 覆盖率</div>
+            <div className="text-base font-extrabold text-emerald-700">
+              {backtestSummary.within1SigmaRate.toFixed(0)}% / {backtestSummary.within2SigmaRate.toFixed(0)}%
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[11px] text-slate-500">当前 / 建议波动系数</div>
+            <div className="text-base font-extrabold text-slate-900">
+              {backtestSummary.currentUncertaintyFactor.toFixed(2)} →{' '}
+              <span className="text-indigo-700">
+                {backtestSummary.recommendedUncertaintyFactor.toFixed(2)}
+              </span>
+            </div>
+          </div>
+          <div className="rounded-lg bg-indigo-50/70 border border-indigo-200 p-2.5">
+            <div className="text-[11px] text-indigo-700">校准结论</div>
+            <div className="text-sm font-extrabold text-indigo-950 mt-0.5">
+              {backtestSummary.calibrationVerdict}
+            </div>
+          </div>
+        </div>
+
+        {backtestSummary.meanSignedBiasPct < -3 && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+            <strong>趋势提醒：</strong>
+            {backtestSummary.provinceName} 2026 实录样本整体较 2025 出现约{' '}
+            <strong>{Math.abs(backtestSummary.meanSignedBiasPct).toFixed(1)}%</strong>{' '}
+            的位次收紧（头部理工/电力/电子类更难进），编排“稳/保”梯度时切勿盲目按旧年位次紧贴压线。
+          </div>
+        )}
+
+        {showBacktestTable && backtestSummary.records.length > 0 && (
+          <div className="overflow-x-auto max-h-72 overflow-y-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-2 px-2.5">高校与专业组</th>
+                  <th className="py-2 px-2.5 text-right">2025实录</th>
+                  <th className="py-2 px-2.5 text-right">模型预测2026</th>
+                  <th className="py-2 px-2.5 text-right">±1σ带宽</th>
+                  <th className="py-2 px-2.5 text-right">2026实录</th>
+                  <th className="py-2 px-2.5 text-right">相对误差</th>
+                  <th className="py-2 px-2.5 text-right">Z值</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {backtestSummary.records.map((rec) => (
+                  <tr key={rec.groupId} className="hover:bg-slate-50">
+                    <td className="py-1.5 px-2.5 font-medium text-slate-900">
+                      {rec.universityName} <span className="text-indigo-700">{rec.groupCode}</span>
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right">{rec.rank2025.toLocaleString()}</td>
+                    <td className="py-1.5 px-2.5 text-right">{rec.predictedRank2026.toLocaleString()}</td>
+                    <td className="py-1.5 px-2.5 text-right text-slate-500">±{rec.rankStdDev.toLocaleString()}</td>
+                    <td className="py-1.5 px-2.5 text-right font-bold text-slate-900">
+                      {rec.actualRank2026.toLocaleString()}
+                    </td>
+                    <td
+                      className={`py-1.5 px-2.5 text-right font-semibold ${
+                        rec.absPctError > 20 ? 'text-rose-600' : 'text-slate-700'
+                      }`}
+                    >
+                      {rec.absPctError.toFixed(1)}%
+                    </td>
+                    <td
+                      className={`py-1.5 px-2.5 text-right font-semibold ${
+                        Math.abs(rec.zScore) > 2
+                          ? 'text-rose-600'
+                          : Math.abs(rec.zScore) > 1
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                      }`}
+                    >
+                      {rec.zScore > 0 ? `+${rec.zScore.toFixed(2)}` : rec.zScore.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* 2. 窄带数据导入中心（支持 .xlsx 中文表格直拖 + 智能表头映射 + 强 Schema 校验） */}

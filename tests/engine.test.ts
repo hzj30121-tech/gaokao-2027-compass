@@ -43,9 +43,19 @@ import {
   getConceptById,
 } from '../shared/timeline2027';
 import {
+  formatPortfolioSafetyBand,
+  formatRelativeConfidence,
+  runBacktest2025To2026,
+} from '../shared/backtest2026';
+import {
   auditPlanProvenance,
   resolveGroupProvenance,
 } from '../shared/dataProvenance';
+import {
+  buildAiDueDiligencePrompt,
+  createEmptySoftDiligence,
+  summarizeSoftDiligence,
+} from '../shared/softDueDiligence';
 import {
   listUniversitiesInProvince,
   queryUniversityProfiles,
@@ -1212,5 +1222,90 @@ describe('2027 高考志愿确定性核心引擎测试（防返工与防幻觉�
     const brokenRes = validateRankBandRows(parseDelimitedTable(brokenRankCsv));
     expect(brokenRes.valid).toBe(false);
     expect(brokenRes.issues.some((i) => i.message.includes('非单调'))).toBe(true);
+  });
+
+  it('P1 2025→2026 官方实录样本外回测与去伪精确相对把握度区间表达', () => {
+    const state = createInitialSeedState();
+
+    // 1. 陕西 & 湖南双省严格样本外回测（仅统计 official_exact 双年组，绝不混入 proxy/demo）
+    const snBt = runBacktest2025To2026(state.majorGroups, 'SN');
+    const hnBt = runBacktest2025To2026(state.majorGroups, 'HN');
+
+    expect(snBt.sampleCount).toBeGreaterThanOrEqual(7);
+    expect(hnBt.sampleCount).toBeGreaterThanOrEqual(18);
+    expect(snBt.within2SigmaRate).toBeGreaterThanOrEqual(85);
+    expect(hnBt.within2SigmaRate).toBeGreaterThanOrEqual(85);
+    // 防小样本过拟合下调：陕西样本 <12 时推荐波动系数不低于 1.05
+    expect(snBt.recommendedUncertaintyFactor).toBeGreaterThanOrEqual(1.05);
+    expect(hnBt.recommendedUncertaintyFactor).toBeGreaterThanOrEqual(0.95);
+    expect(hnBt.recommendedUncertaintyFactor).toBeLessThanOrEqual(1.3);
+
+    // 2. 去伪精确相对把握度表达：低置信度区间宽度严格大于高置信度
+    const highConf = formatRelativeConfidence(0.76, '高');
+    const lowConf = formatRelativeConfidence(0.76, '低');
+    expect(lowConf.highPct - lowConf.lowPct).toBeGreaterThan(highConf.highPct - highConf.lowPct);
+    expect(highConf.bandLabel).toBe('中把握');
+
+    const safeBand = formatPortfolioSafetyBand(0.982, 0.018, 0.04);
+    expect(safeBand.admitLabel).toBe('稳妥兜底');
+    expect(safeBand.slipTone).toBe('safe');
+    const riskyBand = formatPortfolioSafetyBand(0.89, 0.11, 0.18);
+    expect(riskyBand.slipTone).toBe('danger');
+    expect(riskyBand.poisonTone).toBe('danger');
+  });
+
+  it('P1 终选校 5 项软排雷尽调卡：AI 反滤镜提示词生成、Linter 一票否决联动与本地持久化', async () => {
+    await browserLocalApi.resetDemo();
+    const boot = await browserLocalApi.bootstrap();
+    const snCand = boot.candidates.find((c) => c.province === 'SN')!;
+    const snGroups = boot.majorGroups.filter((g) => g.province === 'SN');
+    const evalMap = new Map(snGroups.map((g) => [g.id, evaluateMajorGroup(g, snCand)]));
+    const xjtu101 = snGroups.find((g) => g.id === 'SN-10698-101')!;
+    const xd101 = snGroups.find((g) => g.id === 'SN-10701-101')!;
+
+    // 1. 生成反滤镜 AI 深度尽调提示词
+    const prompt = buildAiDueDiligencePrompt(xjtu101, snCand);
+    expect(prompt).toContain('西安交通大学');
+    expect(prompt).toContain('转专业真实落地门槛');
+    expect(prompt).toContain('已证实 / 待核实 / 仅网络传闻');
+
+    // 2. 标记一票否决（blocker）与存疑（caution） -> 持久化并联动触发 Linter 红黄灯
+    const blockerRec = {
+      ...createEmptySoftDiligence(xjtu101),
+      checks: {
+        ...createEmptySoftDiligence(xjtu101).checks,
+        campusLife: 'blocker' as const,
+        transferReality: 'pass' as const,
+      },
+      notes: '大一新校区偏远且通勤不便，家庭一票否决',
+    };
+    const cautionRec = {
+      ...createEmptySoftDiligence(xd101),
+      checks: {
+        ...createEmptySoftDiligence(xd101).checks,
+        streamingReality: 'caution' as const,
+      },
+      notes: '需核实大类分流细则',
+    };
+    expect(summarizeSoftDiligence(blockerRec).blockerCount).toBe(1);
+
+    await browserLocalApi.saveSoftDiligence(xjtu101.id, blockerRec);
+    await browserLocalApi.saveSoftDiligence(xd101.id, cautionRec);
+
+    const updatedBoot = await browserLocalApi.bootstrap();
+    expect(updatedBoot.softDiligence[xjtu101.id]?.notes).toContain('一票否决');
+
+    const slots = [
+      { order: 1, groupId: xjtu101.id, majorOrder: [xjtu101.majors[0].majorCode], obeyAdjustment: true },
+      { order: 2, groupId: xd101.id, majorOrder: [xd101.majors[0].majorCode], obeyAdjustment: true },
+    ];
+    const sim = runPortfolioMonteCarlo(slots, evalMap, snCand, 500);
+    const issues = lintPortfolio(slots, evalMap, snCand, sim, {}, undefined, updatedBoot.softDiligence);
+    expect(issues.some((i) => i.code === 'SOFT_DILIGENCE_BLOCKER' && i.severity === 'error')).toBe(true);
+    expect(issues.some((i) => i.code === 'SOFT_DILIGENCE_CAUTION' && i.severity === 'warning')).toBe(true);
+
+    // 3. 验证 JSON 个人备份完整保留软排雷尽调记录
+    const backup = browserLocalApi.exportWorkspaceBackup();
+    expect(backup).toContain('家庭一票否决');
   });
 });

@@ -23,6 +23,7 @@ import type {
   MajorGroup,
   PortfolioSlot,
   ProvinceCode,
+  SoftDueDiligenceRecord,
 } from '@shared/types';
 import { api, isStaticShareMode, type BootstrapPayload } from './api';
 import { CandidateHeader } from './components/CandidateHeader';
@@ -136,6 +137,7 @@ export function App() {
       simulation,
       data.brochureReports,
       data.provinceRules[activeCandidate.province],
+      data.softDiligence,
     );
   }, [activeCandidate, activePlan, evaluationMap, simulation, data]);
 
@@ -149,6 +151,18 @@ export function App() {
     if (!activePlan || !data) return 0;
     return activePlan.slots.filter((s) => Boolean(data.brochureReports[s.groupId])).length;
   }, [activePlan, data]);
+
+  const handleSaveSoftDiligence = async (groupId: string, record: SoftDueDiligenceRecord) => {
+    const saved = await api.saveSoftDiligence(groupId, record);
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            softDiligence: { ...(prev.softDiligence ?? {}), [groupId]: saved },
+          }
+        : prev,
+    );
+  };
 
   const handleUpdateCandidate = async (patch: Partial<CandidateProfile>) => {
     if (!activeCandidate) return;
@@ -496,6 +510,7 @@ export function App() {
 
         {activeTab === 'sandbox' && (
           <PortfolioSandboxTab
+            candidate={activeCandidate}
             rule={rule}
             plans={candidatePlans}
             activePlan={activePlan}
@@ -504,11 +519,13 @@ export function App() {
             lintIssues={lintIssues}
             auditedBrochureCount={auditedBrochureCountInPlan}
             batchAuditing={batchAuditing}
+            softDiligence={data.softDiligence ?? {}}
             onSelectPlan={setActivePlanId}
             onDeletePlan={handleDeletePlan}
             onUpdateSlots={handleUpdateSlots}
             onGenerateElitePreset={(preset) => handleGenerateElitePreset(preset, false)}
             onBatchAuditBrochures={handleBatchAuditBrochures}
+            onSaveSoftDiligence={handleSaveSoftDiligence}
           />
         )}
 
@@ -575,8 +592,10 @@ export function App() {
           <DataImportCompareTab
             candidate={activeCandidate}
             plans={candidatePlans}
+            majorGroups={data.majorGroups}
             evaluationMap={evaluationMap}
             brochureReports={data.brochureReports}
+            softDiligence={data.softDiligence ?? {}}
             onDataChanged={loadBootstrap}
           />
         )}
