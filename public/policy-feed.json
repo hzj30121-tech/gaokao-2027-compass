@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-01T07:02:18.807Z",
+  "generatedAt": "2027-01-02T06:32:54.943Z",
   "generator": "github-actions-daily-radar",
   "cycleYear": 2027,
-  "summaryNote": "最近巡检 12 个官方信源：5 个直连成功、抽取 48 条官方公告、检测到 0 个页面指纹变动。",
+  "summaryNote": "最近巡检 12 个官方信源：7 个直连成功、抽取 48 条官方公告、检测到 1 个页面指纹变动。",
   "sources": [
     {
       "sourceId": "src-sn-sneea-policy",
@@ -12,7 +12,7 @@
       "kind": "province_policy",
       "url": "https://www.sneea.cn/",
       "expectedWindow": "2027 年 1–6 月（4月强基/6月新高考志愿实施细则）",
-      "checkedAt": "2027-01-01T07:02:12.297Z",
+      "checkedAt": "2027-01-02T06:32:49.854Z",
       "status": "manual_required",
       "hash": "4d268ad4efebd72f",
       "headline": "宝鸡市陈仓区顺利完成2027年高考体检工作",
@@ -57,7 +57,7 @@
       "kind": "rank_band_notice",
       "url": "https://www.sneac.com/",
       "expectedWindow": "2027 年 6 月 24 日中午发布",
-      "checkedAt": "2027-01-01T07:02:12.350Z",
+      "checkedAt": "2027-01-02T06:32:49.879Z",
       "status": "unchanged",
       "hash": "c2b9cc9ddd80928d",
       "headline": "2027年上半年陕西省高等教育自学考试转考公告",
@@ -108,7 +108,7 @@
       "kind": "province_policy",
       "url": "https://www.hneao.edu.cn/",
       "expectedWindow": "2027 年 1–6 月（4月综评/6月25日一分一段与实施办法）",
-      "checkedAt": "2027-01-01T07:02:12.351Z",
+      "checkedAt": "2027-01-02T06:32:49.880Z",
       "status": "manual_required",
       "error": "巡检节点连接该官网失败（fetch failed），可点击官网直达查看或等待下次自动巡检。"
     },
@@ -119,7 +119,7 @@
       "kind": "rank_band_notice",
       "url": "https://jyt.hunan.gov.cn/jyt/sjyt/hnsjyksy/",
       "expectedWindow": "2027 年 1–6 月（6月25日一分一段与招生计划）",
-      "checkedAt": "2027-01-01T07:02:12.352Z",
+      "checkedAt": "2027-01-02T06:32:49.881Z",
       "status": "manual_required",
       "error": "巡检节点连接该官网失败（fetch failed），可点击官网直达查看或等待下次自动巡检。"
     },
@@ -130,7 +130,7 @@
       "kind": "brochure_2027",
       "url": "https://gaokao.chsi.com.cn/zsgs/zhangcheng/",
       "expectedWindow": "2027 年 4 月下旬 – 5 月下旬集中核定公示",
-      "checkedAt": "2027-01-01T07:02:12.848Z",
+      "checkedAt": "2027-01-02T06:32:50.571Z",
       "status": "manual_required",
       "error": "官网返回 HTTP 412（访问受限或反爬保护），请点击「打开官网」人工查看后使用右侧「智能粘贴」解析送审。"
     },
@@ -141,7 +141,7 @@
       "kind": "brochure_2027",
       "url": "https://zs.xjtu.edu.cn/",
       "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省专业组计划",
-      "checkedAt": "2027-01-01T07:02:13.341Z",
+      "checkedAt": "2027-01-02T06:32:50.942Z",
       "status": "unchanged",
       "hash": "c765bf0c2a017b4b",
       "headline": "招生政策 0 西安交通大学2027年外语类保送生招生简章",
@@ -197,7 +197,7 @@
       "kind": "brochure_2027",
       "url": "https://zsb.nwpu.edu.cn/",
       "expectedWindow": "2027 年 4 月强基 / 5 月章程 / 6 月中旬分组计划",
-      "checkedAt": "2027-01-01T07:02:13.971Z",
+      "checkedAt": "2027-01-02T06:32:51.071Z",
       "status": "manual_required",
       "error": "官网返回 HTTP 412（访问受限或反爬保护），请点击「打开官网」人工查看后使用右侧「智能粘贴」解析送审。"
     },
@@ -208,7 +208,7 @@
       "kind": "admission_plan_2027",
       "url": "https://zsb.xidian.edu.cn/",
       "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省多专业组计划",
-      "checkedAt": "2027-01-01T07:02:14.347Z",
+      "checkedAt": "2027-01-02T06:32:51.471Z",
       "status": "unchanged",
       "hash": "0a1bc9560a0784ed",
       "headline": "西安电子科技大学2027年招收香港中学文凭考试（DSE）学生招生简章",
@@ -259,7 +259,7 @@
       "kind": "admission_plan_2027",
       "url": "https://zsb.nwu.edu.cn/",
       "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省专业组计划",
-      "checkedAt": "2027-01-01T07:02:14.365Z",
+      "checkedAt": "2027-01-02T06:32:51.905Z",
       "status": "unchanged",
       "hash": "35a5b4d3ac593483",
       "headline": "我校6篇论文获人机交互领域国际顶级会议ACM CHI 2027录用",
@@ -309,7 +309,7 @@
       "kind": "admission_plan_2027",
       "url": "https://goto.ncepu.edu.cn/",
       "expectedWindow": "2027 年 5 月章程 / 6 月中旬分省专业组计划",
-      "checkedAt": "2027-01-01T07:02:15.424Z",
+      "checkedAt": "2027-01-02T06:32:52.091Z",
       "status": "unchanged",
       "hash": "f85ff76557f37fbe",
       "headline": "电力华光——华北电力大学2026年招生宣传片",
@@ -358,11 +358,25 @@
       "kind": "admission_plan_2027",
       "url": "https://zhaosheng.csu.edu.cn/",
       "expectedWindow": "2027 年 4 月综评 / 5 月章程 / 6 月中旬专业组",
-      "checkedAt": "2027-01-01T07:02:16.692Z",
-      "status": "manual_required",
-      "hash": "86bd3e73103b64b0",
-      "headline": "中南大学2027年中国普通高等学校联合招收澳门保送生招生简章",
+      "checkedAt": "2027-01-02T06:32:52.619Z",
+      "status": "changed",
+      "hash": "e11b18929f18cb81",
+      "headline": "NEW 中南大学2027年外语类保送生招生简章",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "强基计划",
+        "招生计划",
+        "综合评价"
+      ],
+      "detectedYear2027": true,
       "recentNotices": [
+        {
+          "title": "NEW 中南大学2027年外语类保送生招生简章",
+          "url": "https://zhaosheng.csu.edu.cn/info/1247/3130.htm",
+          "publishedDate": "2026-12-03",
+          "has2027": true
+        },
         {
           "title": "中南大学2027年中国普通高等学校联合招收澳门保送生招生简章",
           "url": "https://zhaosheng.csu.edu.cn/info/1356/2741.htm",
@@ -392,15 +406,8 @@
           "url": "https://zhaosheng.csu.edu.cn/info/1289/2644.htm",
           "publishedDate": "2026-07-04",
           "has2027": false
-        },
-        {
-          "title": "《“七一勋章”钟掘院士》",
-          "url": "https://zhaosheng.csu.edu.cn/info/1233/2641.htm",
-          "publishedDate": "2026-07-02",
-          "has2027": false
         }
-      ],
-      "error": "巡检节点连接该官网失败（fetch failed），可点击官网直达查看或等待下次自动巡检。"
+      ]
     },
     {
       "sourceId": "src-uni-hnu",
@@ -409,10 +416,17 @@
       "kind": "admission_plan_2027",
       "url": "https://admi.hnu.edu.cn/",
       "expectedWindow": "2027 年 5 月章程 / 6 月中旬专业组计划",
-      "checkedAt": "2027-01-01T07:02:16.945Z",
-      "status": "manual_required",
+      "checkedAt": "2027-01-02T06:32:52.824Z",
+      "status": "unchanged",
       "hash": "02906bfe614b469a",
       "headline": "湖南大学2027年招收澳门保送生简章",
+      "matchedKeywords": [
+        "2027",
+        "招生章程",
+        "强基计划",
+        "招生计划"
+      ],
+      "detectedYear2027": true,
       "recentNotices": [
         {
           "title": "湖南大学2027年招收澳门保送生简章",
@@ -445,8 +459,7 @@
           "url": "https://admi2.hnu.edu.cn/lqksxx",
           "has2027": false
         }
-      ],
-      "error": "巡检节点连接该官网失败（fetch failed），可点击官网直达查看或等待下次自动巡检。"
+      ]
     }
   ],
   "curatedProposals": []
