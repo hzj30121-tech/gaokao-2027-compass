@@ -348,14 +348,19 @@ export async function parseXlsxToRecords(
     };
   }
 
-  // 自动识别并跳过中文 Excel 常见的首行合并大标题（第 1 行只有 1 个非空单元格，而第 2 行有 ≥3 个列头）
+  // 自动识别并跳过政务/考试院 Excel 常见的多行合并大标题与填报说明（如第1行标题、第2行长段说明、第3行才是真表头）
   let headerRowIdx = 0;
   let skippedTitleRow: string | undefined;
-  const firstNonEmpty = matrix[0].filter((c) => c.trim() !== '');
-  const secondNonEmpty = matrix[1].filter((c) => c.trim() !== '');
-  if (firstNonEmpty.length === 1 && secondNonEmpty.length >= 3 && matrix.length >= 3) {
-    skippedTitleRow = firstNonEmpty[0];
-    headerRowIdx = 1;
+  const maxProbe = Math.min(matrix.length - 1, 10);
+  for (let i = 0; i < maxProbe; i++) {
+    const nonEmpty = matrix[i].filter((c) => c.trim() !== '');
+    if (nonEmpty.length >= 3) {
+      headerRowIdx = i;
+      break;
+    }
+    if (!skippedTitleRow && nonEmpty.length > 0) {
+      skippedTitleRow = nonEmpty[0];
+    }
   }
 
   const headers = matrix[headerRowIdx].map((h) => h.replace(/^\uFEFF/, '').trim());

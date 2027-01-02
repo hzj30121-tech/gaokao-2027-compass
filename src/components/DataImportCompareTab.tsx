@@ -25,6 +25,7 @@ import { lintPortfolio } from '@shared/portfolioLinter';
 import { runPortfolioMonteCarlo } from '@shared/monteCarlo';
 import { summarizeSoftDiligence } from '@shared/softDueDiligence';
 import { parseXlsxToRecords } from '@shared/xlsxCodec';
+import type { ProvincialCutoffCalibrationReport } from '@shared/officialCutoffCalibrator';
 import type {
   BrochureAuditReport,
   CandidateProfile,
@@ -32,6 +33,7 @@ import type {
   ImportValidationIssue,
   MajorGroup,
   PortfolioPlan,
+  ProvinceCode,
   SoftDueDiligenceRecord,
 } from '@shared/types';
 import { recordsToTsv } from '../../server/csvImporter';
@@ -56,9 +58,13 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
   softDiligence,
   onDataChanged,
 }) => {
-  const [importKind, setImportKind] = useState<'major-details' | 'major-groups' | 'rank-bands'>(
-    'major-details',
-  );
+  const [importKind, setImportKind] = useState<
+    'official-cutoffs' | 'major-details' | 'major-groups' | 'rank-bands'
+  >('official-cutoffs');
+  const [officialProvince, setOfficialProvince] = useState<ProvinceCode>(candidate.province);
+  const [officialYear, setOfficialYear] = useState<2025 | 2026 | 2027>(2026);
+  const [calibrationReport, setCalibrationReport] =
+    useState<ProvincialCutoffCalibrationReport | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [csvText, setCsvText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -153,7 +159,16 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
     setValidationErrors([]);
     setMappedHeaders({});
     setAutoFixNotes([]);
+    setCalibrationReport(null);
     const lower = file.name.toLowerCase();
+
+    // 根据文件名自动识别省份与年份（用户仍可在下方按钮手动改选）
+    if (file.name.includes('陕西')) setOfficialProvince('SN');
+    else if (file.name.includes('湖南')) setOfficialProvince('HN');
+    if (file.name.includes('2025')) setOfficialYear(2025);
+    else if (file.name.includes('2027')) setOfficialYear(2027);
+    else if (file.name.includes('2026')) setOfficialYear(2026);
+    if (file.name.includes('投档')) setImportKind('official-cutoffs');
 
     if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
       try {
@@ -190,8 +205,20 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
     setValidationErrors([]);
     setMappedHeaders({});
     setAutoFixNotes([]);
+    setCalibrationReport(null);
     try {
-      if (importKind === 'rank-bands') {
+      if (importKind === 'official-cutoffs') {
+        const report = await api.importOfficialCutoffs(
+          csvText,
+          officialProvince,
+          officialYear,
+          xlsxFileName ? `${xlsxFileName}（省考试院官方原表）` : undefined,
+        );
+        setCalibrationReport(report);
+        setStatusMsg(
+          `校准完成！解析物理类 ${report.physicsRowsParsed} 条官方投档记录，成功校准 ${report.matchedGroupsCount} 个院校专业组（新升级双年「官方实录」${report.upgradedToOfficialCount} 组）。`,
+        );
+      } else if (importKind === 'rank-bands') {
         const res = await api.importRankBands(csvText);
         setMappedHeaders(res.mappedHeaders ?? {});
         setAutoFixNotes(res.autoFixNotes ?? []);
@@ -233,6 +260,10 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
         setStatusMsg(
           `数据校验未通过（发现 ${result.issues.length} 处错误），已拒绝写入以防脏数据污染。`,
         );
+      } else if (typeof err === 'object' && err && 'error' in err) {
+        const result = err as { error: string; report?: ProvincialCutoffCalibrationReport };
+        if (result.report) setCalibrationReport(result.report);
+        setStatusMsg(result.error);
       } else {
         setStatusMsg('导入失败，请检查 Excel/CSV 表头是否完整（支持中文表头或下载上方中文模板）。');
       }
@@ -646,6 +677,17 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             <span className="font-semibold text-slate-700">导入类型：</span>
             <button
               type="button"
+              onClick={() => setImportKind('official-cutoffs')}
+              className={`px-2.5 py-1 rounded-lg border cursor-pointer font-semibold ${
+                importKind === 'official-cutoffs'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+              }`}
+            >
+              省考试院官方投档表一键校准（直拖原表 .xlsx）
+            </button>
+            <button
+              type="button"
               onClick={() => setImportKind('major-details')}
               className={`px-2.5 py-1 rounded-lg border cursor-pointer ${
                 importKind === 'major-details'
@@ -653,7 +695,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
                   : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              物理类逐专业 25/26 实录明细（推荐）
+              物理类逐专业 25/26 实录明细
             </button>
             <button
               type="button"
@@ -679,7 +721,49 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             </button>
           </div>
 
-          {importKind !== 'rank-bands' && (
+          {importKind === 'official-cutoffs' && (
+            <div className="flex flex-wrap items-center gap-3 w-full rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-emerald-950">
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold">校准省份：</span>
+                {(['SN', 'HN'] as ProvinceCode[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setOfficialProvince(p)}
+                    className={`px-2 py-0.5 rounded border cursor-pointer ${
+                      officialProvince === p
+                        ? 'bg-emerald-600 text-white border-emerald-600 font-semibold'
+                        : 'bg-white text-slate-700 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                  >
+                    {p === 'SN' ? '陕西 (SN)' : '湖南 (HN)'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold">投档年份：</span>
+                {([2026, 2025, 2027] as const).map((y) => (
+                  <button
+                    key={y}
+                    type="button"
+                    onClick={() => setOfficialYear(y)}
+                    className={`px-2 py-0.5 rounded border cursor-pointer ${
+                      officialYear === y
+                        ? 'bg-emerald-600 text-white border-emerald-600 font-semibold'
+                        : 'bg-white text-slate-700 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                  >
+                    {y} 年
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-emerald-800">
+                支持直拖考试院官方《本科批第一次投档分数线》原表（自动跳过顶部合并标题与说明行、自动过滤历史类、自动归一化分校别称；依次导入 2025 与 2026 两张表后，全库匹配院校自动升级为「官方实录」）。
+              </span>
+            </div>
+          )}
+
+          {importKind !== 'rank-bands' && importKind !== 'official-cutoffs' && (
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-700">写入模式：</span>
               <label className="inline-flex items-center gap-1 cursor-pointer">
@@ -772,7 +856,7 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
           rows={6}
           value={csvText}
           onChange={(e) => setCsvText(e.target.value)}
-          placeholder="可直接拖拽/上传 .xlsx 或 .csv 文件，也可以从 Excel / WPS 全选复制后直接 Ctrl+V 粘贴至此处（自动识别中文表头与制表符）..."
+          placeholder="可直接拖拽/上传省考试院官方投档 .xlsx 或 .csv 原表，也可以从 Excel / WPS 全选复制后直接 Ctrl+V 粘贴至此处（自动识别中文表头与制表符）..."
           className="w-full font-mono text-xs border border-slate-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
         />
 
@@ -781,9 +865,17 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             type="button"
             disabled={importing || !csvText.trim()}
             onClick={handleImportSubmit}
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-40 cursor-pointer"
+            className={`px-4 py-2 rounded-lg text-white text-xs font-semibold disabled:opacity-40 cursor-pointer ${
+              importKind === 'official-cutoffs'
+                ? 'bg-emerald-600 hover:bg-emerald-700'
+                : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
           >
-            {importing ? '正在执行中文映射与 Schema 强校验...' : '校验并导入工作台'}
+            {importing
+              ? '正在执行官方投档表解析与校准...'
+              : importKind === 'official-cutoffs'
+                ? `一键校准${officialProvince === 'SN' ? '陕西' : '湖南'} ${officialYear} 全库官方投档线`
+                : '校验并导入工作台'}
           </button>
           {statusMsg && (
             <span
@@ -800,6 +892,34 @@ export const DataImportCompareTab: React.FC<DataImportCompareTabProps> = ({
             </span>
           )}
         </div>
+
+        {/* 省考试院官方投档表一键校准结果摘要 */}
+        {calibrationReport && (
+          <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-3 space-y-1.5 text-xs text-emerald-950">
+            <div className="font-bold flex items-center gap-1.5 text-emerald-900">
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              {calibrationReport.province === 'SN' ? '陕西省' : '湖南省'} {calibrationReport.year}{' '}
+              官方投档线校准明细
+            </div>
+            <div className="flex flex-wrap gap-4 text-emerald-900">
+              <span>
+                解析物理类投档记录：<strong>{calibrationReport.physicsRowsParsed}</strong> 条
+              </span>
+              <span>
+                命中并校准工作站专业组：<strong>{calibrationReport.matchedGroupsCount}</strong> 组
+              </span>
+              <span>
+                新升级双年官方实录：<strong>{calibrationReport.upgradedToOfficialCount}</strong> 组
+              </span>
+            </div>
+            {calibrationReport.unmatchedSample.length > 0 && (
+              <div className="text-[11px] text-emerald-800">
+                未在普通批投档表中出现的组（多为艺术类/提前批/综评单招院校，已诚实保持原血缘未篡改）：
+                {calibrationReport.unmatchedSample.join('、')}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 自动映射与脏格式自愈审计透明报告 */}
         {(mappedHeaderEntries.length > 0 || autoFixNotes.length > 0) && (
